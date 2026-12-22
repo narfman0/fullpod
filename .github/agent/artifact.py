@@ -12,8 +12,8 @@ artifact could replace a later step's script or ~/.claude/settings.json.
 The artifact is found by its exact name among this run's
 (GITHUB_REPOSITORY, GITHUB_RUN_ID; the newest when a re-run made another,
 as download-artifact takes it) and fetched with `gh api` (GH_TOKEN, which
-needs `actions: read`); its zip must match the digest GitHub recorded for
-it. <dest> must not exist or be empty. Every entry is judged before
+needs `actions: read`); GitHub must have recorded a sha256 digest for it,
+and its zip must match that digest. <dest> must not exist or be empty. Every entry is judged before
 anything is written: a name that is absolute, holds a backslash or NUL,
 has an empty, `.` or `..` part, a symlink or anything but a file or a
 directory, two entries for one path, a file where another entry needs a
@@ -150,13 +150,14 @@ def fetch(name: str, into: Path) -> Path | None:
     zip_path = into / "artifact.zip"
     with open(zip_path, "wb") as f:
         subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{int(art['id'])}/zip"], check=True, stdout=f)
+    # Every upload here records one (upload-artifact v4.4 and later); an
+    # artifact without it is not taken (#133).
     want = art.get("digest") or ""
-    if want.startswith("sha256:"):
-        got = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-        if got != want.removeprefix("sha256:"):
-            raise Refused(f"artifact {name}: the zip is not the one GitHub recorded (sha256 differs)")
-    else:
-        print(f"::warning::artifact {name} has no recorded digest; taken unchecked", file=sys.stderr)
+    if not want.startswith("sha256:"):
+        raise Refused(f"artifact {name}: GitHub recorded no sha256 digest for it")
+    got = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    if got != want.removeprefix("sha256:"):
+        raise Refused(f"artifact {name}: the zip is not the one GitHub recorded (sha256 differs)")
     return zip_path
 
 

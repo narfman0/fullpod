@@ -85,6 +85,14 @@ jobs:
       # Inputs reach the shell as data (#124).
       TAG_IN: ${{ inputs.tag }}
       REHEARSE_IN: ${{ inputs.rehearse }}
+      # Upstream's code (and in `resolve` an agent) runs in this tree: every
+      # git of the job, the checkout's post step included, runs no fsmonitor
+      # and no hook, and the last step removes the .git (#133).
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
     steps:
       # For .github/engine/harness.py; the fork is cloned inside this tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -225,6 +233,7 @@ jobs:
       # nothing upstream's code starts outlives them to read the upload
       # action's ACTIONS_RUNTIME_TOKEN and make an artifact that
       # `refresh-push`, which holds the fork token, would unpack (#131).
+      # sandbox.sh also ends root on this runner (#133).
       - name: Keep the scripts, and the sandbox
         if: steps.base.outputs.current != 'true'
         run: |
@@ -268,8 +277,10 @@ jobs:
 
       # What `refresh-push` gets: the rebased branch as a bundle on top of
       # the target. Not the clone, its .git or this runner's home. The
-      # clone's .git is upstream's build's to write, so git runs contained.
+      # clone's .git is upstream's build's to write, so git runs contained,
+      # and the upload goes only when nothing there is a link (#133).
       - name: Bundle the branch
+        id: bundle
         if: steps.base.outputs.current != 'true'
         working-directory: mage
         env:
@@ -278,12 +289,23 @@ jobs:
           mkdir -p "$RUNNER_TEMP/handover"
           "$RUNNER_TEMP/agent/contain.sh" --tree "$RUNNER_TEMP/handover" -- \
             git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" fullpod "^$NEW"
+          "$RUNNER_TEMP/agent/no-links.sh" "$RUNNER_TEMP/handover"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.base.outputs.current != 'true'
+        if: steps.base.outputs.current != 'true' && steps.bundle.outcome == 'success'
         with:
           name: refresh-handover
           path: ${{ runner.temp }}/handover/
           retention-days: 1
+
+      # Last, whatever happened: actions/checkout's post step runs git in
+      # this tree outside any sandbox, with the runtime token in its
+      # environment; with no .git it does nothing (#133).
+      - name: Leave no repository for the checkout's post step
+        if: always()
+        run: |
+          [ -L .git ] || [ ! -e .git ] || chmod -R u+w .git
+          rm -rf .git
+          [ ! -e .git ] && [ ! -L .git ]
 
   # The writes, from a fresh clone in which nothing was built: the rebase
   # done again here (take-refresh.sh), and the bundle taken only where its
@@ -441,6 +463,14 @@ jobs:
       NEW: ${{ needs.refresh.outputs.target }}
       NAME: ${{ needs.refresh.outputs.name }}
       WAS: ${{ needs.refresh.outputs.head }}
+      # Upstream's code (and in `resolve` an agent) runs in this tree: every
+      # git of the job, the checkout's post step included, runs no fsmonitor
+      # and no hook, and the last step removes the .git (#133).
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
     steps:
       # No credentials in the checkout either: the agent runs in this tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -489,6 +519,9 @@ jobs:
           grep -q "\"id\": *\"$MODEL\"" <<<"$models" || {
             echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
           echo "key ok, $MODEL available"
+      # The sandbox, and the end of root on this runner: nothing later in
+      # the job can read the runner's memory, where the API key is kept
+      # until the job ends (#133).
       - name: The agent's sandbox
         run: .github/agent/sandbox.sh
       # The action merges what ~/.claude holds; nothing but its own (#131).
@@ -611,8 +644,10 @@ jobs:
 
       # What the push job gets: the branch as a git bundle on top of the
       # target, and the resolution. The execution log
-      # (claude-execution-output.json) never leaves the runner.
+      # (claude-execution-output.json) never leaves the runner. Uploaded
+      # only when nothing there is a link (#133).
       - name: Bundle the branch
+        id: bundle
         working-directory: mage
         run: |
           H="$RUNNER_TEMP/handover"
@@ -623,11 +658,23 @@ jobs:
             git rev-parse "refresh/$NAME" > "$1/head"' _ "$H"
           [ -f ../resolution.md ] && [ ! -L ../resolution.md ] || { echo "::error::resolution.md is not a file"; exit 1; }
           cp ../resolution.md "$RUNNER_TEMP/handover/"
+          "$RUNNER_TEMP/agent/no-links.sh" "$RUNNER_TEMP/handover"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.bundle.outcome == 'success'
         with:
           name: resolver-handover
           path: ${{ runner.temp }}/handover/
           retention-days: 1
+
+      # Last, whatever happened: actions/checkout's post step runs git in
+      # this tree outside any sandbox, with the runtime token in its
+      # environment; with no .git it does nothing (#133).
+      - name: Leave no repository for the checkout's post step
+        if: always()
+        run: |
+          [ -L .git ] || [ ! -e .git ] || chmod -R u+w .git
+          rm -rf .git
+          [ ! -e .git ] && [ ! -L .git ]
 
   # A fresh clone that runs nothing the agent or the build left behind: the
   # bundle's commits are fetched into it and pushed, hooks off.

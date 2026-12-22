@@ -16,7 +16,10 @@
 # the gate and the bundling run contained too, so nothing the fixer wrote
 # outlives them to read an upload action's ACTIONS_RUNTIME_TOKEN and make
 # artifacts of the run; and every artifact comes in through artifact.py,
-# by its exact name, no entry outside its directory (#131).
+# by its exact name, no entry outside its directory (#131). Root is gone
+# before anything untrusted runs, an upload waits for no-links.sh, and the
+# last step removes the tree's .git, so the checkout's post step runs no
+# git config the fixer wrote (#133).
 name: Agent fix round
 
 on:
@@ -94,6 +97,15 @@ jobs:
       # A runner has no SSH key (test_workflows.py); the fork is read over
       # HTTPS here and pushed by `finish` with its own token.
       FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
+      # Every git of the job, the checkout's post step included, runs no
+      # fsmonitor and no hook, whatever the tree's .git/config says by then
+      # (the fixer's Edit tool reaches it; #133). The last step removes that
+      # .git as well.
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -136,7 +148,10 @@ jobs:
             get "agent-review-$LANE-$N-r1" in/review || echo "::warning::round 1's review is not taken"
           fi
       # Before any build: the sandbox the builds and the agent run in
-      # (sandbox.sh, main's copy in $A).
+      # (sandbox.sh, main's copy in $A), and the end of root on this runner:
+      # no sudo, no setuid program, no Docker from here on, so nothing later
+      # in the job can read the runner's memory, where the subscription
+      # token is kept until the job ends (#133).
       - name: The sandbox
         run: '"$A/sandbox.sh"'
 
@@ -285,7 +300,8 @@ jobs:
       # contained (contain.sh --tree): nothing it starts outlives the step to
       # read the upload actions' ACTIONS_RUNTIME_TOKEN and make or replace
       # an artifact of the run (#131). The gate's result comes out through a
-      # file of its own, in the one shape it may have.
+      # file of its own, in the one shape it may have. `--git`: the gate's
+      # `git stash` writes the tree's .git, which is the fixer's already.
       - name: Gate, contained
         id: gate
         env:
@@ -295,14 +311,15 @@ jobs:
           mkdir -p "$O"
           : > "$O/output"
           GITHUB_OUTPUT="$O/output" GITHUB_STEP_SUMMARY=/dev/null \
-            "$A/contain.sh" --tree "$O" "$UV_CACHE_DIR" "$HOME/.npm" "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" -- \
+            "$A/contain.sh" --tree --git "$O" "$UV_CACHE_DIR" "$HOME/.npm" "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" -- \
             "$A/gate.sh" "$N" "$LANE" "$OLD_PIN" "$BASE" || echo "::warning::the gate stopped early"
           r=$(sed -n 's/^result=\(pass\|fail\|empty\)$/\1/p' "$O/output" | tail -1)
           echo "result=${r:-fail}" >> "$GITHUB_OUTPUT"
 
       # What leaves the job: the commits as bundles (kept a day), never the
       # working tree, its .git or this runner's home. Made contained, like
-      # the gate (bundle.sh).
+      # the gate (bundle.sh), so the upload goes only when nothing in there
+      # is a link the upload action would follow (no-links.sh, #133).
       - name: Bundle the commits
         id: bundle
         if: ${{ !cancelled() }}
@@ -310,9 +327,10 @@ jobs:
           B="$RUNNER_TEMP/bundles"
           mkdir -p "$B"
           "$A/contain.sh" --tree "$B" -- "$A/bundle.sh" "$N" "$LANE" "$OLD_PIN" "$BASE" "$B"
+          "$A/no-links.sh" "$RUNNER_TEMP/bundles"
           if [ -f "$B/product.bundle" ]; then echo "commits=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         with:
           name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
           path: ${{ runner.temp }}/bundles/
@@ -337,11 +355,23 @@ jobs:
               echo "${f%%.*}_sha=$(sha256sum "$R/$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
             fi
           done
+          "$A/no-links.sh" "$RUNNER_TEMP/record"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ always() && steps.record.outcome == 'success' }}
         with:
           name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
           path: |
             ${{ runner.temp }}/record/report.md
             ${{ runner.temp }}/record/gate.log
           if-no-files-found: ignore
+
+      # Last, whatever happened: actions/checkout's post step runs git in
+      # this tree, outside any sandbox, with the runtime token in its
+      # environment, and the tree's .git is the fixer's (#133). With no .git
+      # it does nothing.
+      - name: Leave no repository for the checkout's post step
+        if: always()
+        run: |
+          [ -L .git ] || [ ! -e .git ] || chmod -R u+w .git
+          rm -rf .git
+          [ ! -e .git ] && [ ! -L .git ]

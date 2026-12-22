@@ -3,7 +3,7 @@
 # main's pin) in a job that will later hold a secret, so that nothing of it
 # is left when the secret arrives (agent-fix.yml, before the fixer; #129).
 #
-#   contain.sh [--tree] <writable dir>... -- <command> [arg...]
+#   contain.sh [--tree [--git]] <writable dir>... -- <command> [arg...]
 #
 # The command runs in bubblewrap (sandbox.sh makes it ready): its own PID
 # namespace, so every process it forked dies when it ends (one left behind
@@ -20,23 +20,31 @@
 # or a .git are refused as writable directories.
 #
 # --tree: the whole workspace ($GITHUB_WORKSPACE, else the current
-# directory) is writable too, its .git and every nested one included. Only
-# where the tree is untrusted already and every later step that reads it is
-# contained as well (#131): the gate and the bundling after the fixer (whose
-# Edit tool could write any file of the tree, a .git/config included),
-# recheck's `make check`, upstream's build and harness. There the point is
-# the processes, not the files: nothing the build started outlives it to
-# read the environment of a later JavaScript action, whose
+# directory) is writable too, every nested repository's .git included, but
+# not the workspace's own .git: actions/checkout's post step runs git there,
+# outside any sandbox, with the runtime token in its environment, so a
+# core.fsmonitor written there would run beside it (#133). `--tree --git`
+# leaves that .git writable as well, for the one command that needs it (the
+# gate's `git stash`, in a tree the fixer could write already); every job
+# that runs code in its tree also removes the .git before the post step.
+# Only where the tree is untrusted already and every later step that reads
+# it is contained as well (#131): the gate and the bundling after the fixer
+# (whose Edit tool could write any file of the tree, a .git/config
+# included), recheck's `make check`, upstream's build and harness. There
+# the point is the processes, not the files: nothing the build started
+# outlives it to read the environment of a later JavaScript action, whose
 # ACTIONS_RUNTIME_TOKEN can make and replace the run's artifacts. The tree
 # is named by the runner, never by git, whose config there is the tree's
 # own (a core.worktree could name the actions' directory).
 set -euo pipefail
 tree=false
+git=false
 if [ "${1:-}" = --tree ]; then tree=true; shift; fi
+if [ "$tree" = true ] && [ "${1:-}" = --git ]; then git=true; shift; fi
 rw=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do rw+=("$1"); shift; done
 if [ "${1:-}" != -- ] || [ $# -lt 2 ] || { [ ${#rw[@]} -eq 0 ] && [ "$tree" = false ]; }; then
-  echo "usage: contain.sh [--tree] <writable dir>... -- <command> [arg...]" >&2
+  echo "usage: contain.sh [--tree [--git]] <writable dir>... -- <command> [arg...]" >&2
   exit 2
 fi
 shift
@@ -50,6 +58,7 @@ args=(
 dns=$(dirname "$(realpath -m /etc/resolv.conf)")
 case "$dns" in /run/*) args+=(--ro-bind-try "$dns" "$dns") ;; esac
 keep=("$HOME/.claude" "${RUNNER_TEMP:-/nonexistent}")
+ro=()
 if [ "$tree" = true ]; then
   top=$(realpath -- "${GITHUB_WORKSPACE:-$PWD}")
   for k in "${keep[@]}" "$HOME" /; do
@@ -59,11 +68,16 @@ if [ "$tree" = true ]; then
     esac
   done
   args+=(--bind "$top" "$top")
+  # Bound after the tree, so it stays read-only inside it; a .git that is not
+  # a directory any more is refused, not followed.
+  if [ "$git" = false ] && { [ -e "$top/.git" ] || [ -L "$top/.git" ]; }; then
+    [ -d "$top/.git" ] && [ ! -L "$top/.git" ] || { echo "contain.sh: $top/.git is not a directory" >&2; exit 2; }
+    ro+=(--ro-bind "$top/.git" "$top/.git")
+  fi
 else
   top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
   keep+=("$top/.git")
 fi
-ro=()
 bound=()
 [ "$tree" = false ] || bound+=("$top")
 for d in "${rw[@]}"; do

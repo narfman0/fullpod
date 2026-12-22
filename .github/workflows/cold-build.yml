@@ -47,6 +47,10 @@ jobs:
           ref: deploy/dev
           persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1  # 1.6, pinned to its commit like deploy-dev.yml
+        # And flyctl itself by version: "latest" is whatever binary Fly
+        # published last, run with the Fly token (#133). Raise it by hand.
+        with:
+          version: 0.5.38
       - name: Build the image from zero (no deploy)
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

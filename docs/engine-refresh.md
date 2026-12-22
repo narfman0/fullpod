@@ -302,9 +302,18 @@ directory (`multi-agent.md` "Artifacts"). The harness's one output, the
 class that changed shape, comes out of the contained step through a file
 of its own and only in a class name's shape. The resolver's agent and
 the verdict start with `~/.claude` removed and may not pass `--output`
-to git. The monthly cold build, which holds the Fly token, builds
-`deploy/dev`, never `main` (`deploy-fly.md` §11); so does the weekly
-oracle image every deploy builds from (`derived-data.md`).
+to git. Those jobs also give up root before upstream's code or the
+agent runs (`sandbox.sh`: no `sudo`, no setuid program, no Docker), so
+nothing can read the runner's memory, where the API key is kept. Their
+git runs no fsmonitor or hook, `contain.sh --tree` keeps the workspace's
+own `.git` read-only, and the last step removes that `.git`, so
+`actions/checkout`'s post step runs nothing they planted there. Their
+uploads wait for `no-links.sh`, because an upload follows a link
+(#133; `multi-agent.md` "Root, the checkout's post step, and links").
+The monthly cold build, which holds the Fly token, builds `deploy/dev`,
+never `main` (`deploy-fly.md` §11); so does the weekly oracle image
+every deploy builds from (`derived-data.md`). It and `deploy-dev.yml`
+install flyctl at a fixed version, never "latest"; raise it by hand.
 
 **Working on the engine while a refresh lands.** Stage one rewrites
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the

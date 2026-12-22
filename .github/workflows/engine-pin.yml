@@ -126,6 +126,14 @@ jobs:
       # has no key and never pushes from here (docs/engine-fork.md
       # "Building"). `land` tags and pushes from a fresh clone.
       FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
+      # Upstream's code runs in this tree: every git of the job, the
+      # checkout's post step included, runs no fsmonitor and no hook, and
+      # the last step removes the .git (#133).
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -141,6 +149,7 @@ jobs:
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
+      # sandbox.sh also ends root on this runner (#133).
       - name: Keep the scripts, and the sandbox
         run: |
           A="$RUNNER_TEMP/agent"
@@ -174,20 +183,36 @@ jobs:
           "$A/contain.sh" --tree "$RUNNER_TEMP/report" "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" "$UV_CACHE_DIR" -- \
             bash -c 'set -o pipefail; make goldens 2>&1 | tee "$1"' _ "$RUNNER_TEMP/report/goldens.log"
 
-      - name: Surefire reports
+      # Both written where upstream's code ran: uploaded only when nothing
+      # there is a link the upload action would follow (#133).
+      - name: Nothing to upload is a link
+        id: links
         if: always()
+        run: '"$A/no-links.sh" engine/mage/Mage.Player.Seat/target/surefire-reports/ "$RUNNER_TEMP/report/goldens.log"'
+      - name: Surefire reports
+        if: ${{ always() && steps.links.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: surefire-reports
           path: engine/mage/Mage.Player.Seat/target/surefire-reports/
           if-no-files-found: ignore
       - name: Golden report
-        if: always()
+        if: ${{ always() && steps.links.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: golden-report
           path: ${{ runner.temp }}/report/goldens.log
           if-no-files-found: ignore
+
+      # Last, whatever happened: actions/checkout's post step runs git in
+      # this tree outside any sandbox, with the runtime token in its
+      # environment; with no .git it does nothing (#133).
+      - name: Leave no repository for the checkout's post step
+        if: always()
+        run: |
+          [ -L .git ] || [ ! -e .git ] || chmod -R u+w .git
+          rm -rf .git
+          [ ! -e .git ] && [ ! -L .git ]
 
   # The writes, from a fresh checkout and a fresh clone of the fork in which
   # nothing was built: a `pin/<date>` tag on the fork, a one-file commit here

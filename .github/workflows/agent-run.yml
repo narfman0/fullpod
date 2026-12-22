@@ -212,6 +212,14 @@ jobs:
       HEAD_SHA: ${{ needs.review1.outputs.ok == 'true' && needs.review1.outputs.head || needs.review2.outputs.head }}
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      # The fix's code runs in this tree: every git of the job, the
+      # checkout's post step included, runs no fsmonitor and no hook, and
+      # the last step removes the .git (#133).
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
     steps:
       # Today's main, with its history: what ready.sh rebases onto, so no
       # step of this job holds a token (#131).
@@ -225,7 +233,7 @@ jobs:
           A="$RUNNER_TEMP/agent"
           cp -R .github/agent "$A"
           chmod +x "$A"/*.sh
-          { echo "A=$A"; echo "UV_CACHE_DIR=$HOME/.cache/uv"; } >> "$GITHUB_ENV"
+          { echo "A=$A"; echo "UV_CACHE_DIR=$HOME/.cache/uv"; echo "L=$RUNNER_TEMP/recheck"; } >> "$GITHUB_ENV"
       # This job holds no secret, so the pinned action, at a version that
       # writes no entry outside its path (#131).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -245,7 +253,8 @@ jobs:
       # The installs and the fix's checks run contained (contain.sh), so
       # nothing they start outlives them to read the upload action's
       # ACTIONS_RUNTIME_TOKEN and make or replace an artifact of the run
-      # (#131). npm runs no install script.
+      # (#131). npm runs no install script. sandbox.sh also ends root on
+      # this runner (#133).
       - name: The sandbox
         run: '"$A/sandbox.sh"'
       - name: Install, contained
@@ -253,26 +262,39 @@ jobs:
           uv python install 3.12
           "$A/contain.sh" server/.venv "$UV_CACHE_DIR" -- bash -c 'cd server && uv sync --frozen --python 3.12'
           "$A/contain.sh" web/node_modules "$HOME/.npm" -- bash -c 'cd web && npm ci --ignore-scripts'
+      # The checks get the tree, its .git read-only; the logs go to $L,
+      # outside it, where they cannot put a link (#133).
       - name: Rebase onto main and run the checks, contained
         run: |
-          "$A/ready.sh" "$N" "$RUNNER_TEMP/bundles" "$HEAD_SHA" -- \
+          READY_LOGS="$L" "$A/ready.sh" "$N" "$RUNNER_TEMP/bundles" "$HEAD_SHA" -- \
             "$A/contain.sh" --tree "$UV_CACHE_DIR" "$HOME/.npm" "$HOME/.fullpod" -- make check
       - name: The record
         id: record
         if: ${{ !cancelled() }}
         run: |
-          f=.agent/land.log
-          if [ ! -L .agent ] && [ -f "$f" ] && [ ! -L "$f" ]; then
+          f="$L/land.log"
+          if [ -f "$f" ] && [ ! -L "$f" ]; then
             echo "land_sha=$(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           fi
+          "$A/no-links.sh" "$RUNNER_TEMP/recheck"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ always() && steps.record.outcome == 'success' }}
         with:
           name: agent-recheck-${{ inputs.lane }}-${{ needs.pick.outputs.n }}
           path: |
-            .agent/land.log
-            .agent/land-check.log
+            ${{ runner.temp }}/recheck/land.log
+            ${{ runner.temp }}/recheck/land-check.log
           if-no-files-found: ignore
+
+      # Last, whatever happened: actions/checkout's post step runs git in
+      # this tree outside any sandbox, with the runtime token in its
+      # environment; with no .git it does nothing (#133).
+      - name: Leave no repository for the checkout's post step
+        if: always()
+        run: |
+          [ -L .git ] || [ ! -e .git ] || chmod -R u+w .git
+          rm -rf .git
+          [ ! -e .git ] && [ ! -L .git ]
 
   finish:
     needs: [pick, fix1, review1, fix2, review2, recheck]

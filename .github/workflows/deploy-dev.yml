@@ -148,6 +148,10 @@ jobs:
           exit 1
 
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1  # 1.6, pinned to its commit: a tag can be moved
+        # And flyctl itself by version: "latest" is whatever binary Fly
+        # published last, run with the Fly token (#133). Raise it by hand.
+        with:
+          version: 0.5.38
 
       # -y: the checkout is clean, so the dirty-tree prompt has nothing to warn
       # about. deploy.sh polls /healthz and fails the job if it never comes up.

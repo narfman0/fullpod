@@ -551,12 +551,13 @@ def test_the_agent_workflow_runs_only_files_that_exist():
 def test_a_cancelled_agent_run_writes_nothing_to_github():
     """`always()` runs on a cancel too: the first cancelled engine run labelled
     its issue `needs-owner`, commented, and dispatched the next turn, whose
-    cancel did the same. Only the artifact upload may run on a cancel."""
+    cancel did the same. Only the artifact upload, and the removal of the
+    tree's .git (#133), may run on a cancel."""
     jobs = _load(AGENT_RUN)["jobs"]
     steps = [s for j in jobs.values() for s in j.get("steps", [])] + _fix_steps() + _review_steps()
     for step in steps:
         cond = str(step.get("if", ""))
-        if "always()" in cond:
+        if "always()" in cond and step.get("name") != "Leave no repository for the checkout's post step":
             assert step.get("uses", "").startswith("actions/upload-artifact"), step.get("name")
         if "GH_TOKEN" in step.get("env", {}) and step.get("name") not in {
             "Pick the issue",
@@ -2440,6 +2441,20 @@ def test_artifact_py_fetches_by_exact_name_and_checks_the_recorded_digest(tmp_pa
         env=env,
     )
     assert bad.returncode == 1 and "sha256 differs" in bad.stderr and not (tmp_path / "bad").exists()
+    # And one GitHub recorded no digest for is not taken unchecked (#133).
+    for k, digest in enumerate((None, "", "md5:00")):
+        listing[1]["digest"] = digest
+        where = tmp_path / f"none-{k}"
+        where.mkdir()
+        env = _fake_gh(where, listing, {5: good})
+        unchecked = subprocess.run(
+            [sys.executable, "-I", str(ARTIFACT), "agent-fix-server-7-r1", str(where / "in")],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert unchecked.returncode == 1 and "no sha256 digest" in unchecked.stderr, unchecked.stderr
+        assert not (where / "in").exists()
 
 
 @needs_git
@@ -2571,7 +2586,7 @@ def test_untrusted_code_runs_contained_where_an_action_follows(path, job):
         code = [ln for ln in run.splitlines() if RUNS_CODE.search(ln) and not ln.strip().startswith(("#", "cp "))]
         code = [ln for ln in code if ln.strip() != "engine/setup-engine.sh --no-build"]
         # After an agent, its tree's .git is the agent's: git runs contained too.
-        if after_agent is not None and i > after_agent and re.search(r"\bgit ", run):
+        if after_agent is not None and i > after_agent and re.search(r"(^|[\s;&|(])git\s", run):
             code.append(run)
         if not code:
             continue
@@ -2600,10 +2615,11 @@ def test_gate_and_bundle_run_in_the_tree_contained_after_the_fixer():
 @pytest.mark.skipif(not _bwrap_works(), reason="needs bubblewrap and unprivileged user namespaces")
 @needs_git
 def test_contain_tree_writes_the_tree_and_leaves_no_process(tmp_path):
-    """--tree: the workspace, its .git included, is writable, and still no
-    process outlives the command, and ~/.claude and $RUNNER_TEMP stay
-    read-only (#131). The tree is the runner's workspace, never what git
-    says (a core.worktree in the tree's own config could name anything)."""
+    """--tree: the workspace is writable, and still no process outlives the
+    command, and ~/.claude and $RUNNER_TEMP stay read-only (#131). The tree
+    is the runner's workspace, never what git says (a core.worktree in the
+    tree's own config could name anything). Its own .git is writable only
+    with --git (#133: below)."""
     home, temp, ws = tmp_path / "home", tmp_path / "runner-temp", tmp_path / "ws"
     for d in (home, temp, ws):
         d.mkdir()
@@ -2616,7 +2632,7 @@ def test_contain_tree_writes_the_tree_and_leaves_no_process(tmp_path):
         f'for d in $HOME/.claude {temp}; do mkdir -p "$d" 2>/dev/null && touch "$d/x" 2>/dev/null && echo "WROTE $d"; done; true'
     )
     done = subprocess.run(
-        [str(AGENT_DIR / "contain.sh"), "--tree", "--", "bash", "-c", build],
+        [str(AGENT_DIR / "contain.sh"), "--tree", "--git", "--", "bash", "-c", build],
         cwd=ws,
         capture_output=True,
         text=True,
@@ -2749,3 +2765,260 @@ def test_contain_gives_the_command_a_runner_temp_and_file_commands_it_can_write(
     assert (out / "output").read_text() == "result=pass\n"
     assert summary.read_text() == "" and env_file.read_text() == ""
     assert set(temp.iterdir()) == {env_file, summary}
+
+
+# ---- #133: no root once untrusted code can run, no git config for the
+# checkout's post step to run, no link for an upload to follow ----
+
+
+def test_the_runner_has_no_root_once_an_agent_or_unread_code_can_run():
+    """Passwordless sudo let any process of a job read Runner.Worker's
+    memory (/proc/<pid>/mem), which holds every secret of the job until it
+    ends, and the runner's user is in the docker group (#133; proved on a
+    runner, 2026-12-21: sudo read 64 KiB of it before the drop, nothing
+    after). Every job that runs an agent or code nobody read runs sandbox.sh
+    before either, sandbox.sh ends with root gone (no setuid program, no
+    sudoers rule, no Docker socket, Yama's ptrace scope at least 1) and fails
+    the job when sudo still works, and no later step asks for root."""
+    seen = set()
+    for path, _, name, job in _all_jobs():
+        steps = job.get("steps", [])
+        risky = [
+            i
+            for i, s in enumerate(steps)
+            if str(s.get("uses", "")).startswith(CLAUDE_ACTION) or "contain.sh" in str(s.get("run", ""))
+        ]
+        if not risky:
+            continue
+        seen.add((path.name, name))
+        ready = [i for i, s in enumerate(steps) if "sandbox.sh" in str(s.get("run", ""))]
+        assert ready and ready[0] < min(risky), (path.name, name)
+        for step in steps[ready[0] + 1 :]:
+            assert not re.search(r"\b(sudo|docker)\b", str(step.get("run", ""))), (path.name, name, step.get("name"))
+    assert seen == {
+        (AGENT_FIX.name, "fix"),
+        (AGENT_REVIEW.name, "review"),
+        (AGENT_RUN.name, "recheck"),
+        (SHIP.name, "assess"),
+        (PIN.name, "build"),
+        (PIN.name, "verdict"),
+        (UPSTREAM.name, "refresh"),
+        (UPSTREAM.name, "resolve"),
+    }
+    script = (AGENT_DIR / "sandbox.sh").read_text()
+    drop = script[script.index('echo "sandbox ready') :]
+    assert "-perm -4000" in drop and "chmod u-s" in drop
+    assert "rm -rf /etc/sudoers.d" in drop and ": > /etc/sudoers" in drop
+    assert re.search(r"if sudo -n true[^\n]*\n[^\n]*\n\s*exit 1", drop)
+    assert "docker.socket" in drop and "/var/run/docker.sock" in drop
+    assert "kernel.yama.ptrace_scope=1" in drop
+
+
+NO_GIT_PROGRAMS = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}
+
+
+def _writes_its_tree(job: dict) -> bool:
+    """Code nobody read runs with the checkout writable, or an agent can
+    write any file of it (its .git/config included)."""
+    for step in job.get("steps", []):
+        if re.search(r"contain\.sh\"? --tree", str(step.get("run", ""))):
+            return True
+        if str(step.get("uses", "")).startswith(CLAUDE_ACTION) and "Edit(./**)" in _claude_args(step):
+            return True
+    return False
+
+
+def test_no_job_leaves_a_git_its_untrusted_code_could_write_for_the_checkouts_post_step():
+    """actions/checkout's post step runs `git submodule foreach` in the
+    workspace, outside any sandbox, with ACTIONS_RUNTIME_TOKEN in its
+    environment, and every job that runs untrusted code in its tree gave
+    that code the tree's .git: a planted core.fsmonitor ran three times there
+    on a runner (2026-12-21, #133). Each such job runs git with no fsmonitor
+    and no hook (job-level GIT_CONFIG_*, which reached the post step on the
+    runner), and its last step, whatever happened, removes the workspace's
+    .git, so the post step finds no repository and does nothing. Only the
+    gate's `git stash` gets that .git writable (`--tree --git`)."""
+    seen = set()
+    for path, _, name, job in _all_jobs():
+        if not _writes_its_tree(job):
+            continue
+        seen.add((path, name))
+        where = f"{path.name}:{name}"
+        env = job.get("env", {})
+        assert {k: str(env.get(k)) for k in NO_GIT_PROGRAMS} == NO_GIT_PROGRAMS, where
+        for step in job["steps"]:
+            if str(step.get("uses", "")).startswith("actions/checkout"):
+                assert "path" not in step.get("with", {}), where
+        last = job["steps"][-1]
+        assert last.get("if") == "always()" and "working-directory" not in last, where
+        assert "rm -rf .git" in last["run"] and "[ ! -e .git ] && [ ! -L .git ]" in last["run"], where
+        assert "uses" not in last and "$A" not in last["run"], where  # runs whatever failed before it
+    assert seen == set(CONTAINED)
+    writable = [
+        (path.name, name, step.get("name"))
+        for path, _, name, job in _all_jobs()
+        for step in job.get("steps", [])
+        if "--tree --git" in str(step.get("run", ""))
+    ]
+    assert writable == [(AGENT_FIX.name, "fix", "Gate, contained")]
+
+
+@pytest.mark.skipif(not _bwrap_works(), reason="needs bubblewrap and unprivileged user namespaces")
+@needs_git
+def test_contain_tree_keeps_the_trees_own_git_read_only(tmp_path):
+    """Under --tree the workspace's own .git, the one the checkout's post
+    step runs git in, stays read-only: no fsmonitor or hook can be planted
+    there. A nested repository (the engine clone a build makes) stays
+    writable, and a .git that is not a directory is refused (#133)."""
+    home, temp, ws = tmp_path / "home", tmp_path / "runner-temp", tmp_path / "ws"
+    for d in (home, temp, ws):
+        d.mkdir()
+    subprocess.run(["git", "init", "-q", str(ws)], check=True)
+    subprocess.run(["git", "init", "-q", str(ws / "engine")], check=True)
+    env = {**os.environ, "HOME": str(home), "RUNNER_TEMP": str(temp), "GITHUB_WORKSPACE": str(ws)}
+    plant = (
+        "touch built engine/.git/built; "
+        "git config core.fsmonitor /evil 2>/dev/null && echo PLANTED; "
+        "touch .git/hooks/post-checkout 2>/dev/null && echo HOOKED; true"
+    )
+
+    def contain(*flags: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(AGENT_DIR / "contain.sh"), *flags, "--", "bash", "-c", plant],
+            cwd=ws,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+
+    done = contain("--tree")
+    assert done.returncode == 0, done.stderr
+    assert "PLANTED" not in done.stdout and "HOOKED" not in done.stdout, done.stdout
+    assert (ws / "built").exists() and (ws / "engine" / ".git" / "built").exists()
+    assert "fsmonitor" not in (ws / ".git" / "config").read_text()
+    assert not (ws / ".git" / "hooks" / "post-checkout").exists()
+    # --git: the gate's stash needs it.
+    assert "PLANTED" in contain("--tree", "--git").stdout
+    (ws / ".git").rename(ws / "real-git")
+    (ws / ".git").symlink_to(ws / "real-git")
+    refused = contain("--tree")
+    assert refused.returncode == 2 and "is not a directory" in refused.stderr
+
+
+NO_LINKS = AGENT_DIR / "no-links.sh"
+
+
+def test_no_links_refuses_what_an_upload_would_follow(tmp_path):
+    """upload-artifact follows symlinks, outside any sandbox: a link to
+    /proc/self/environ in a directory contained code could write would
+    upload the upload action's own environment, its runtime token included
+    (#133)."""
+
+    def check(*paths: Path) -> int:
+        return subprocess.run(["bash", str(NO_LINKS), *map(str, paths)], capture_output=True, text=True).returncode
+
+    up = tmp_path / "up"
+    (up / "sub").mkdir(parents=True)
+    (up / "sub" / "report.md").write_text("ours\n")
+    assert check(up, tmp_path / "missing") == 0
+    (up / "sub" / "env").symlink_to("/proc/self/environ")
+    assert check(up) == 1
+    (up / "sub" / "env").unlink()
+    (tmp_path / "via").symlink_to(up)
+    assert check(tmp_path / "via" / "sub") == 1  # a link above the path
+    assert check(tmp_path / "via") == 1  # the path itself
+    os.mkfifo(up / "pipe")
+    assert check(up) == 1
+    (up / "pipe").unlink()
+    assert check(up) == 0 and (up / "sub" / "report.md").exists()
+
+
+def _upload_paths(step: dict) -> list[str]:
+    raw = str(step["with"]["path"]).replace("${{ runner.temp }}", "$RUNNER_TEMP")
+    return [p.strip().rstrip("/") for p in raw.splitlines() if p.strip()]
+
+
+def test_every_upload_from_where_unread_code_ran_waits_for_no_links():
+    """In every job where untrusted code ran, each upload runs only when
+    no-links.sh passed on everything it uploads (its `if` names that step's
+    outcome), and after the last contained step, so nothing is left to plant
+    a link in between (#133)."""
+    import shlex
+
+    seen = 0
+    for path, job in CONTAINED:
+        steps = _load(path)["jobs"][job]["steps"]
+        by_id = {s["id"]: i for i, s in enumerate(steps) if "id" in s}
+        for i, step in enumerate(steps):
+            if not str(step.get("uses", "")).startswith("actions/upload-artifact"):
+                continue
+            seen += 1
+            where = (path.name, job, step["with"]["name"])
+            gates = re.findall(r"steps\.([\w-]+)\.outcome == 'success'", str(step.get("if", "")))
+            assert len(gates) == 1, where
+            j = by_id[gates[0]]
+            assert j < i, where
+            later = [s for s in steps[j + 1 : i] if "contain.sh" in str(s.get("run", ""))]
+            assert not later, where
+            checked = [
+                a.rstrip("/")
+                for line in steps[j]["run"].splitlines()
+                if "no-links.sh" in line
+                for a in shlex.split(line)[1:]
+            ]
+            for p in _upload_paths(step):
+                assert any(p == a or p.startswith(a + "/") for a in checked), (where, p, checked)
+    assert seen == 7
+
+
+@needs_git
+def test_recheck_writes_its_logs_where_the_checks_cannot_put_a_link(tmp_path):
+    """ready.sh wrote .agent/land.log with `tee` after `make check` had run
+    in that tree: a link the checks left there sent its write (outside the
+    sandbox) wherever it pointed, and the upload followed it (#133). The
+    logs go to $READY_LOGS, outside the tree."""
+    r = _Repos(tmp_path)
+    target = tmp_path / "not-a-log"
+    target.write_text("untouched\n")
+    r.commit(
+        r.work,
+        "Makefile",
+        f"check:\n\tmkdir -p .agent && ln -sf {target} .agent/land.log && false\n",
+        "The fix\n\nCloses #7",
+    )
+    head = r.bundle()
+    recheck = tmp_path / "recheck"
+    r.git(tmp_path, "clone", "-q", str(r.origin), str(recheck))
+    logs = tmp_path / "logs"
+    done = subprocess.run(
+        ["bash", str(AGENT_DIR / "ready.sh"), "7", str(r.bundles), head],
+        cwd=recheck,
+        capture_output=True,
+        text=True,
+        env={**r.env, "LAND_ORIGIN": str(r.origin), "READY_LOGS": str(logs)},
+    )
+    assert done.returncode == 1, done.stderr + done.stdout
+    assert target.read_text() == "untouched\n"
+    assert "make check fails" in (logs / "land.log").read_text()
+    assert (logs / "land-check.log").is_file()
+    step = _step(_agent_steps("recheck"), "Rebase onto main and run the checks, contained")
+    assert step["run"].lstrip().startswith('READY_LOGS="$L" "$A/ready.sh"')
+    assert "L=$RUNNER_TEMP/recheck" in _step(_agent_steps("recheck"), "Keep the scripts")["run"]
+
+
+def test_flyctl_is_a_version_not_whatever_was_published_last():
+    """setup-flyctl installs "latest" unless told otherwise, and the binary
+    runs with the Fly token (#133)."""
+    seen = 0
+    for path, _, name, job in _all_jobs():
+        for step in job.get("steps", []):
+            if str(step.get("uses", "")).startswith("superfly/flyctl-actions/setup-flyctl"):
+                seen += 1
+                assert re.fullmatch(r"\d+\.\d+\.\d+", str(step.get("with", {}).get("version", ""))), (path.name, name)
+    assert seen == 2

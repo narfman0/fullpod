@@ -220,8 +220,9 @@ step whose word is trusted:
   the engine build worked. After the fixer the tree is its to have
   written, its `.git/config` included (the Edit tool reaches it), so the
   gate and the bundling run through `contain.sh --tree`: the whole
-  workspace writable, still nothing left running when they end, and
-  still no `~/.claude` or `$RUNNER_TEMP`. In there `$RUNNER_TEMP` and
+  workspace writable (its own `.git` only for the gate, whose `git
+  stash` writes it: `--tree --git`; #133), still nothing left running
+  when they end, and still no `~/.claude` or `$RUNNER_TEMP`. In there `$RUNNER_TEMP` and
   `$TMPDIR` name the sandbox's own `/tmp`, and a runner file command
   (`$GITHUB_OUTPUT`, the summary, `GITHUB_ENV`) outside the directories it
   may write is `/dev/null`: the gate's result comes out through a file of
@@ -256,7 +257,9 @@ step whose word is trusted:
   token at all: `main` is its checkout's own `origin/main`, and the
   installs and `make check` run contained like the gate (#131: `ready.sh`
   unset the token it had fetched with, but its own process environment,
-  readable from `/proc`, kept it).
+  readable from `/proc`, kept it), with the tree's `.git` read-only, and
+  `ready.sh` writes its logs to `$RUNNER_TEMP/recheck`, outside the tree
+  the checks could put a link in (#133).
 - `finish` writes: it lands, pushes the branch for the owner, comments,
   labels and dispatches. It is a fresh checkout of `main`; it copies its
   scripts out of that checkout before it downloads anything and runs
@@ -290,7 +293,8 @@ one `finish` runs with the write tokens, or settings into `~/.claude`
 before an agent. Three things answer it. Every job that holds a secret
 or a write token takes artifacts through `.github/agent/artifact.py`
 (`gh api` for the run's artifact of that exact name, its zip checked
-against the digest GitHub recorded, then Python's `zipfile`): every
+against the digest GitHub recorded, and refused when GitHub recorded
+none (#133), then Python's `zipfile`): every
 entry is judged before anything is written, and one that is absolute,
 holds a backslash, has an empty, `.` or `..` part, is a symlink or is
 not a plain file or directory, or a zip of more than 2 GiB unpacked,
@@ -303,6 +307,46 @@ bundling, `recheck`'s installs and checks, `engine-pin.yml`'s build,
 harness and goldens, the refresh's build, harness and bundling, and
 everything the resolver's job runs in the fork's clone after it.
 `~/.claude` is removed right before every agent step.
+
+**Root, the checkout's post step, and links** (#133, proved on a runner
+2026-12-21). Contained code could still reach outside in three ways.
+- **Root.** The runner's user had passwordless `sudo` and was in the
+  `docker` group, so any process of a job, contained or not, could read
+  `Runner.Worker`'s memory (`/proc/<pid>/mem`), where every secret of the
+  job stays until it ends. On a runner, `sudo` read it. So `sandbox.sh`,
+  which every job that runs an agent or code nobody read calls before
+  either, ends with root gone for the rest of the job: Docker stopped and
+  its socket removed, the setuid bit off every program where programs
+  live (`sudo` among them), the sudoers rules emptied, Yama's ptrace scope
+  at least 1. It fails the job if `sudo -n true` still works. On a runner
+  after it, `sudo`, `sudo cat /proc/<pid>/mem`, Docker, `pkexec`, `su`
+  and a system `systemd-run` were all refused. Reading the worker's
+  memory as the runner's user was refused too: it is the step's
+  ancestor, not its child. Contained builds, the uv install, the agent's
+  sandboxed shell and uploads all still worked. No step after
+  `sandbox.sh` uses `sudo` or Docker.
+- **The checkout's post step.** `actions/checkout`'s post step runs `git
+  submodule foreach` in the workspace with no sandbox and
+  `ACTIONS_RUNTIME_TOKEN` in its environment. A `core.fsmonitor` that the
+  fixer's Edit tool, the resolver's, or a `--tree` build wrote into
+  `.git/config` ran there: three times on a runner. Every job that runs
+  untrusted code in its tree (the fix job, `recheck`, the pin `build`,
+  the refresh and the resolver) does three things. It sets
+  `core.fsmonitor=false` and `core.hooksPath=/dev/null` for every git it
+  runs (job-level `GIT_CONFIG_*`, which reached the post step on the
+  runner). `contain.sh --tree` keeps the workspace's own `.git`
+  read-only (nested clones stay writable). And its last step, `if:
+  always()`, removes the workspace's `.git`, so the post step finds no
+  repository and runs nothing.
+- **Links in uploads.** `upload-artifact` follows symlinks, outside any
+  sandbox. A link to `/proc/self/environ` (the upload action's own
+  environment) or to any file the runner's user can read would land in
+  an artifact anyone can download once the repository is public. So, in
+  those jobs, every upload of a path contained code could write waits
+  for `.github/agent/no-links.sh`, which refuses a link at or above the
+  path, a link under it, or anything that is not a file or a directory.
+  The upload's `if:` names that step's outcome. On a runner a planted
+  link stopped the upload.
 
 **The agent's shell** (#124, proved on a runner 2026-12-21). Every
 Claude Code step sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which runs
