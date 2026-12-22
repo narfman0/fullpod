@@ -122,7 +122,10 @@ someone else's credit is who may resume and what a resume checks
   plans=n)` and the strict reservation both add `estimate_usd("gameplan")`
   per plan — and counts as one of the payer's hourly generations ("How
   often"). That holds for a new game, a table start and a resume that hands
-  the CPU's seat to a pilot (`routes.games.gate_new_plans`).
+  the CPU's seat to a pilot (`routes.games.gate_new_plans`). Counting a
+  resume's new plans reads the whole record, so it comes after every
+  refusal that needs no record — the checks above, the room check and the
+  hourly resume limit — in a thread holding the encode slot (#134).
 
 Billing whoever resumes was the other shape; it would have refused a guest
 without credit the pod they were seated at.

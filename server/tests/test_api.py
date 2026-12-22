@@ -1540,6 +1540,62 @@ def test_a_resume_that_hands_a_seat_to_a_pilot_pays_for_and_counts_its_plan(tmp_
         assert client.post("/api/games/cpu-b/resume").status_code == 200
 
 
+def test_a_refused_llm_resume_reads_no_record(tmp_path, monkeypatch):
+    """#134: counting the gameplans a resume would generate reads the whole
+    record (`plans_on_resume`), and it ran before every refusal: one account
+    asking `?opponent=llm` of its own large paused game over and over made
+    each 409 a whole-record read. Every refusal that needs no record now
+    comes first — no provider, not the creator, no LLM access, no credit,
+    no room, the hourly resume limit — and only a resume that will go ahead
+    counts its plans."""
+    from fullpod_server.auth import UserStore
+    from fullpod_server.credits import credits
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.routes.games.RESUMES_PER_HOUR", 1)
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")
+    app = make_app()
+    reads = []
+    real = app.state.registry.plans_on_resume
+    monkeypatch.setattr(app.state.registry, "plans_on_resume", lambda *a, **k: reads.append(a) or real(*a, **k))
+    with TestClient(app) as client:
+        creator = sign_in(client, "refused-resume-creator@example.com")
+        guest = sign_in(client, "refused-resume-guest@example.com")
+        for gid in ("cpu-big", "cpu-two"):
+            d = _paused_game(tmp_path, gid, cpu=True, owner=creator, guests={"P2": guest})
+            (d / "snapshot.bin").write_bytes(b"x")
+
+        sign_in(client, "refused-resume-creator@example.com")
+        with monkeypatch.context() as m:
+            m.setattr("fullpod_server.routes.games.llm_enabled", lambda: False)
+            r = client.post("/api/games/cpu-big/resume?opponent=llm")
+            assert r.status_code == 409 and "no LLM provider" in r.json()["detail"]
+        r = client.post("/api/games/cpu-big/resume?opponent=llm")  # a free account, no credit
+        assert r.status_code == 403 and "credit or a paid plan" in r.json()["detail"]
+        UserStore().set_plan(creator, "pro")
+        r = client.post("/api/games/cpu-big/resume?opponent=llm")  # the plan, but no balance
+        assert r.status_code == 402 and "Not enough credit" in r.json()["detail"]
+        sign_in(client, "refused-resume-guest@example.com")
+        r = client.post("/api/games/cpu-big/resume?opponent=llm")
+        assert r.status_code == 403 and "only the player who started" in r.json()["detail"]
+        sign_in(client, "refused-resume-creator@example.com")
+        credits().grant(creator, 5.0, by="owner")
+        app.state.services.user_max_games = 1
+        assert client.post("/api/games/cpu-two/resume").status_code == 200  # the hour's one resume
+        r = client.post("/api/games/cpu-big/resume?opponent=llm")
+        assert r.status_code == 429 and "games running" in r.json()["detail"]
+        app.state.services.user_max_games = 0
+        r = client.post("/api/games/cpu-big/resume?opponent=llm")
+        assert r.status_code == 429 and "resumes this hour" in r.json()["detail"]
+        assert reads == []
+        # One that goes ahead counts its plans, once.
+        monkeypatch.setattr("fullpod_server.routes.games.RESUMES_PER_HOUR", 5)
+        assert client.post("/api/games/cpu-big/resume?opponent=llm").status_code == 200
+        assert reads == [("cpu-big", "llm")]
+
+
 # ---- every game keeps a saved board (#25, docs/save-resume.md "Snapshots") ----
 
 

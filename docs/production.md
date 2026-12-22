@@ -635,7 +635,10 @@ means `asyncio.to_thread`.
   game an hour.
 - `POST …/resume`: the record is read in a thread inside the encode slot
   (`GameRegistry.resume_off_loop`). At most `RESUMES_PER_HOUR` (20) per
-  account. Running games are capped (`require_room`).
+  account. Running games are capped (`require_room`). With
+  `?opponent=llm`, counting the plans to generate is a second whole-record
+  read (`plans_on_resume`), also in the encode slot, and only after every
+  refusal that needs no record, the hourly limit included (#134).
 - `POST /api/games`: capped at running games per account and games per
   hour. `check_budget` reads rollups.
 - `POST …/cpu-speed`, `…/skip`, `…/pause`, `…/concede`, `DELETE`:

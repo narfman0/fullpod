@@ -897,22 +897,15 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
             raise HTTPException(409, state["why"])
         return summary
 
-    def new_plans_on_resume() -> int:
-        # A seat handed from XMage's CPU to an LLM pilot has no plan on the
-        # record: on a deck of the creator's own with none cached, the driver
-        # generates one. Read here, off the loop (the whole record), once.
-        summary = refuse_unless_resumable()
-        return svc.registry.plans_on_resume(game_id, opponent) if llm_seats_on_resume(summary, opponent) else 0
-
     # Off the loop the first time: the record may come from the bucket.
-    plans = await asyncio.to_thread(new_plans_on_resume)
+    await asyncio.to_thread(refuse_unless_resumable)
     # Warming is a wait, down is a 503 with the reason; either way the
     # registry's "the engine is not running" assertion never becomes a 500.
     await svc.await_engine()
     # Every seat of a table recovers for itself, so the wait is where a
-    # second seat catches up with the first: ask again, with nothing awaited
-    # between the answer and `resume`, so the late one rejoins the game the
-    # first one started instead of rotating its record aside under it.
+    # second seat catches up with the first: ask again, so the late one
+    # rejoins the game the first one started instead of rotating its record
+    # aside under it (and again below, after the last wait).
     summary = refuse_unless_resumable()
     if opponent is not None and opponent != "llm":
         raise HTTPException(422, "opponent must be llm")
@@ -926,17 +919,27 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
         require_llm(payer)
         check_budget(svc, payer, units=units)  # priced per LLM seat, like a new game (docs/credits.md)
     svc.require_room(ident, new=False)
-    if payer is not None:
-        gate_new_plans(svc, payer, units, plans)
     # A resume reads the whole record and starts an engine game: an account
     # resumes at most `RESUMES_PER_HOUR` an hour (#132; pausing and resuming
     # in a loop was free). A second seat's resume of the same game, arriving
     # while this one prepares, waits for it and is told to rejoin.
-    if not ident.is_owner and not svc.registry.resuming(game_id):
-        if await asyncio.to_thread(svc.links.limited, f"resume:{ident.user_id}", RESUMES_PER_HOUR, 3600):
-            raise HTTPException(429, f"That's {RESUMES_PER_HOUR} resumes this hour — try again later")
-        if svc.registry.get(game_id) is not None:
-            raise HTTPException(409, "this game is already running — rejoin it")
+    if (
+        not ident.is_owner
+        and not svc.registry.resuming(game_id)
+        and await asyncio.to_thread(svc.links.limited, f"resume:{ident.user_id}", RESUMES_PER_HOUR, 3600)
+    ):
+        raise HTTPException(429, f"That's {RESUMES_PER_HOUR} resumes this hour — try again later")
+    if payer is not None:
+        # A seat handed from XMage's CPU to an LLM pilot has no plan on the
+        # record: on a deck of the creator's own with none cached, the driver
+        # generates one. Counting them reads the whole record, so it comes
+        # after every refusal that needs no record (#134), in a thread
+        # holding the encode slot, as the resume's own read does.
+        async with encode_slot():
+            plans = await asyncio.to_thread(svc.registry.plans_on_resume, game_id, opponent)
+        gate_new_plans(svc, payer, units, plans)
+    if svc.registry.get(game_id) is not None:
+        raise HTTPException(409, "this game is already running — rejoin it")
     try:
         game = await svc.registry.resume_off_loop(game_id, opponent=opponent, engine_pin=svc.engine_pin())
     except ValueError as exc:
