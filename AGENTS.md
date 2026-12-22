@@ -1,7 +1,6 @@
 # Full Pod — working notes for agents and people
 
 Product: rules-enforced Commander vs LLM opponents in the browser.
-Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
 Design records for what is built: `docs/README.md`. Open work: one GitHub
 issue per task (rules below). Nothing here restates what `docs/` records.
 

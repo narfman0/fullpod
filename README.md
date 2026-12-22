@@ -10,7 +10,6 @@ Import your 100-card singleton deck and play a rules-enforced game in the
 browser against 1–3 opponents that actually pilot their decks — LLM pilots,
 the engine's built-in AI, or other people at the same table.
 
-**Plan:** https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
 **Working notes:** `AGENTS.md` (decisions in force, conventions; open work is
 one GitHub issue per task). **Design records:** `docs/README.md`.
 
