@@ -173,6 +173,20 @@ class UserStore:
     def get(self, user_id: str) -> dict | None:
         return self.store.get(USERS, user_id)
 
+    def _write(self, user: dict, fields: dict, drop: tuple[str, ...] = ()) -> dict:
+        """Write only `fields` (and remove `drop`) of a row the caller read,
+        and return the row with them applied. Never the rest of it: another
+        writer may have moved a field since the read — the credit ledger's
+        cached balance above all, which a whole-row write from a rename used
+        to put back as it was, losing the charges in between for good (#134).
+        Every setter below writes this way; a whole row is `put` only when
+        it is created."""
+        self.store.patch(USERS, user["user_id"], fields, drop)
+        user.update(fields)
+        for key in drop:
+            user.pop(key, None)
+        return user
+
     def by_email(self, email: str) -> dict | None:
         email = email.strip().lower()
         return next(iter(self.store.list(USERS, where={"email": email})), None)
@@ -183,20 +197,19 @@ class UserStore:
     def upsert_by_email(self, email: str, *, role: str | None = None) -> dict:
         email = email.strip().lower()
         user = self.by_email(email)
-        if user is None:
-            user = {
-                "user_id": OWNER_ID if email and email == owner_email() else secrets.token_hex(6),
-                "email": email,
-                # No display name until the person picks one: never the email's
-                # local-part, which people search would hand to anyone (#116).
-                "name": "",
-                "role": role or ("owner" if email == owner_email() else "friend"),
-                "plan": "pro" if email == owner_email() else "free",  # everyone starts free; the owner upgrades
-                "created": time.time(),
-            }
-        user["last_seen"] = time.time()
-        if role:
-            user["role"] = role
+        if user is not None:
+            return self._write(user, {"last_seen": time.time(), **({"role": role} if role else {})})
+        user = {
+            "user_id": OWNER_ID if email and email == owner_email() else secrets.token_hex(6),
+            "email": email,
+            # No display name until the person picks one: never the email's
+            # local-part, which people search would hand to anyone (#116).
+            "name": "",
+            "role": role or ("owner" if email == owner_email() else "friend"),
+            "plan": "pro" if email == owner_email() else "free",  # everyone starts free; the owner upgrades
+            "created": time.time(),
+            "last_seen": time.time(),
+        }
         self.store.put(USERS, user["user_id"], user)
         return user
 
@@ -207,8 +220,7 @@ class UserStore:
             user = {"user_id": OWNER_ID, "email": owner_email(), "name": "", "role": "owner", "created": time.time()}
             self.store.put(USERS, OWNER_ID, user)
         elif owner_email() and user.get("email") != owner_email():
-            user["email"] = owner_email()
-            self.store.put(USERS, OWNER_ID, user)
+            self._write(user, {"email": owner_email()})
         return user
 
     def set_plan(self, user_id: str, plan: str) -> dict | None:
@@ -216,9 +228,7 @@ class UserStore:
         user = self.get(user_id)
         if user is None:
             return None
-        user["plan"] = plan
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"plan": plan})
 
     def by_patreon_id(self, patreon_id: str) -> dict | None:
         return next(iter(self.store.list(USERS, where={"patreon.id": patreon_id})), None)
@@ -231,21 +241,17 @@ class UserStore:
         if user is None:
             return None
         if link is None:
-            user.pop("patreon", None)
-        else:
-            user["patreon"] = link
-        self.store.put(USERS, user_id, user)
-        return user
+            return self._write(user, {}, ("patreon",))
+        return self._write(user, {"patreon": link})
 
     def set_credits(self, user_id: str, balance_usd: float) -> dict | None:
         """The cached credit balance (docs/credits.md): the credits ledger is
-        the truth, this is its running sum, moved by each row it posts."""
+        the truth, this is its running sum, moved by each row it posts. The
+        ledger is its only writer (`CreditLedger._post`, under its lock)."""
         user = self.get(user_id)
         if user is None:
             return None
-        user["credits"] = round(float(balance_usd), 6)
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"credits": round(float(balance_usd), 6)})
 
     def set_role(self, user_id: str, role: str) -> dict | None:
         """friend <-> tester; the owner's row is never changed (it is FULLPOD_OWNER_EMAIL's)."""
@@ -253,16 +259,13 @@ class UserStore:
         user = self.get(user_id)
         if user is None or user.get("role") == "owner":
             return None
-        user["role"] = role
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"role": role})
 
     def rename(self, user_id: str, name: str) -> dict | None:
         user = self.get(user_id)
         if user is None:
             return None
-        user["name"] = name.strip()[:24].strip()
-        self.store.put(USERS, user_id, user)
+        self._write(user, {"name": name.strip()[:24].strip()})
         global NAMES_VERSION
         NAMES_VERSION += 1  # people search's shared list is stale now (`searchable`)
         return user
@@ -273,9 +276,7 @@ class UserStore:
         user = self.get(user_id)
         if user is None:
             return None
-        user["history_visibility"] = visibility
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"history_visibility": visibility})
 
     def set_report_emails(self, user_id: str, enabled: bool) -> dict | None:
         """Whether this account is emailed when one of its problem reports is
@@ -283,9 +284,7 @@ class UserStore:
         user = self.get(user_id)
         if user is None:
             return None
-        user["report_emails"] = bool(enabled)
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"report_emails": bool(enabled)})
 
     def set_hidden(self, user_id: str, game_id: str, hidden: bool) -> dict | None:
         """Hide one game from (or return it to) this account's public history."""
@@ -294,9 +293,7 @@ class UserStore:
             return None
         games = set(user.get("hidden_games") or [])
         (games.add if hidden else games.discard)(game_id)
-        user["hidden_games"] = sorted(games)
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"hidden_games": sorted(games)})
 
     def set_token_art(self, user_id: str, signature: str, choice: dict | None) -> dict | None:
         """This account's standing preference for a token signature
@@ -306,9 +303,7 @@ class UserStore:
         user = self.get(user_id)
         if user is None:
             return None
-        user["token_art"] = set_override(dict(user.get("token_art") or {}), signature, choice)
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"token_art": set_override(dict(user.get("token_art") or {}), signature, choice)})
 
     def set_mats(self, user_id: str, prefs: dict) -> dict | None:
         """This account's playmat preferences (`mats.normalize_prefs`; `docs/board-ui.md
@@ -317,9 +312,7 @@ class UserStore:
         user = self.get(user_id)
         if user is None:
             return None
-        user["mats"] = normalize_prefs(prefs)
-        self.store.put(USERS, user_id, user)
-        return user
+        return self._write(user, {"mats": normalize_prefs(prefs)})
 
     def searchable(self) -> list[tuple[str, str]]:
         """(lower-case display name, user id) of every account search may
@@ -348,18 +341,14 @@ class UserStore:
         if user is None:
             return None
         if password:
-            user["password"] = hash_password(password)
-        else:
-            user.pop("password", None)
-        self.store.put(USERS, user_id, user)
-        return user
+            return self._write(user, {"password": hash_password(password)})
+        return self._write(user, {}, ("password",))
 
     def touch(self, user: dict) -> None:
         """Stamp `last_seen` on a row the caller already read, at most every
         ten minutes; no read of its own."""
         if time.time() - float(user.get("last_seen") or 0) > 600:
-            user["last_seen"] = time.time()
-            self.store.put(USERS, user["user_id"], user)
+            self._write(user, {"last_seen": time.time()})
 
 
 # ---------- passwords ----------

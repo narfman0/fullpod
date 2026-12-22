@@ -27,6 +27,7 @@ the whole integration surface.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -34,7 +35,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from fullpod_server.auth import OWNER_ID, UserStore, effective_plan
+from fullpod_server.oplog import log_event
 from fullpod_server.storage import DocumentStore, default_store
+
+logger = logging.getLogger(__name__)
 
 CREDITS_LOG = "credits"
 REASONS = ("grant", "purchase", "charge", "refund", "adjust")
@@ -142,9 +146,11 @@ class CreditLedger:
         }
         self.store.append(CREDITS_LOG, row)
         # The cached balance moves by this row; it is recomputed from the rows
-        # only when there is none yet. Every post holds `_lock`, so the two
-        # agree — and a pilot decision's charge no longer reads every row the
-        # account ever posted (#132).
+        # only when there is none yet. Every post holds `_lock`, and nothing
+        # else writes the field (a profile setter writes only its own, #134),
+        # so the two agree — and a pilot decision's charge no longer reads
+        # every row the account ever posted (#132). `ensure_grants` checks
+        # the two against each other with the rows it reads anyway.
         user = self.users.get(user_id)
         if user is not None and "credits" in user:
             self.users.set_credits(user_id, float(user.get("credits") or 0.0) + row["delta_usd"])
@@ -256,9 +262,6 @@ class CreditLedger:
         assert usd != 0, "a grant of nothing is not a grant"
         return self.post(user_id, usd, reason, ref=ref, by=by)
 
-    def has_ref(self, user_id: str, ref: str) -> bool:
-        return any(r.get("ref") == ref for r in self.rows(user_id))
-
     def ensure_grants(self, user: dict, now: float | None = None) -> list[dict]:
         """The standing grants, posted lazily and exactly once each: the
         signup credit, and this calendar month's credit for the account's
@@ -283,10 +286,12 @@ class CreditLedger:
         # together at the first touch of a month must not both see it missing
         # and both grant it.
         with self._lock:
-            if signup > 0 and not self.has_ref(user_id, "signup"):
+            rows = self.rows(user_id)
+            self._reconcile(user_id, rows)
+            if signup > 0 and not any(r.get("ref") == "signup" for r in rows):
                 posted.append(self._post(user_id, signup, "grant", ref="signup", by="system"))
             ref = f"monthly:{month}"
-            mine = [r for r in self.rows(user_id) if r.get("ref") == ref or str(r.get("ref")).startswith(ref + ":")]
+            mine = [r for r in rows if r.get("ref") == ref or str(r.get("ref")).startswith(ref + ":")]
             had = sum(float(r.get("delta_usd") or 0) for r in mine)
             owed = round(monthly - had, 6)
             if owed <= 0:
@@ -305,6 +310,20 @@ class CreditLedger:
                 if left > 0:
                     posted.append(self._post(user_id, left, "grant", ref=pledge_ref, by="system"))
         return posted
+
+    def _reconcile(self, user_id: str, rows: list[dict]) -> None:
+        """The backstop under the cached balance (#134): with `_lock` held and
+        the account's rows already read, put the cache back to their sum if
+        it has drifted, and say so in the log — a drift means some writer
+        put the field back from a stale read."""
+        user = self.users.get(user_id)
+        if user is None or "credits" not in user:
+            return
+        total = round(sum(float(r.get("delta_usd") or 0) for r in rows), 6)
+        cached = float(user.get("credits") or 0.0)
+        if abs(cached - total) > 1e-6:
+            log_event(logger, "credits.drift", logging.WARNING, user=user_id, cached=cached, rows=total)
+            self.users.set_credits(user_id, total)
 
     # ---- views ----
 

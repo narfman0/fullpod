@@ -77,6 +77,118 @@ def test_a_charge_moves_the_cached_balance_without_reading_every_row(led, monkey
     assert led.balance_usd(uid) == pytest.approx(4.6) and real(uid) and led.recompute(uid) == led.balance_usd(uid)
 
 
+# Every way the user record is written after it is created, each from a read
+# taken before a charge landed (#134).
+STALE_WRITES = {
+    "rename": lambda users, uid, stale: users.rename(uid, "tester"),
+    "mats": lambda users, uid, stale: users.set_mats(uid, {"share": True}),
+    "token_art": lambda users, uid, stale: users.set_token_art(uid, "Treasure", {"id": "t1"}),
+    "report_emails": lambda users, uid, stale: users.set_report_emails(uid, False),
+    "history_visibility": lambda users, uid, stale: users.set_history_visibility(uid, "private"),
+    "hidden": lambda users, uid, stale: users.set_hidden(uid, "g1", True),
+    "password": lambda users, uid, stale: users.set_password(uid, "a long password"),
+    "plan": lambda users, uid, stale: users.set_plan(uid, "pro"),
+    "role": lambda users, uid, stale: users.set_role(uid, "tester"),
+    "patreon": lambda users, uid, stale: users.set_patreon(uid, None),
+    "touch": lambda users, uid, stale: users.touch(stale),
+    "sign_in": lambda users, uid, stale: users.upsert_by_email("player@example.com"),
+}
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def any_led(request, tmp_path):
+    """A ledger on sqlite, and on Postgres when the suite can reach one (CI's
+    server job sets FULLPOD_TEST_PG_URL, test_storage.py)."""
+    import os
+
+    if request.param == "sqlite":
+        store = SqliteStore(tmp_path / "c.sqlite3")
+    else:
+        url = os.environ.get("FULLPOD_TEST_PG_URL")
+        if not url:
+            pytest.skip("FULLPOD_TEST_PG_URL is not set")
+        import psycopg
+
+        from fullpod_server.storage import PostgresStore
+
+        store = PostgresStore(url)
+        with psycopg.connect(url, autocommit=True) as conn:
+            conn.execute("DELETE FROM documents; DELETE FROM logs;")
+    yield CreditLedger(store, UserStore(store))
+    store.close()
+
+
+@pytest.mark.parametrize("write", sorted(STALE_WRITES))
+def test_a_profile_write_from_a_stale_read_never_puts_a_charge_back(any_led, monkeypatch, write):
+    """#134: since a charge moves the cached balance by its own row (#132), a
+    setter that read the whole user record before a charge landed and wrote
+    the whole record back put the old balance back, and the charge was lost
+    for good. Each setter now writes only its own field: the read is made
+    stale on purpose, and the balance still equals the rows' sum."""
+    led = any_led
+    uid = led.users.upsert_by_email("player@example.com")["user_id"]
+    led.grant(uid, 5.0, by="owner")
+    stale = {**led.users.get(uid), "last_seen": 0}  # read before the charge
+    led.charge(uid, 0.25)
+    with monkeypatch.context() as m:
+        m.setattr(led.users, "get", lambda _id: dict(stale))
+        m.setattr(led.users, "by_email", lambda _email: dict(stale))
+        STALE_WRITES[write](led.users, uid, dict(stale))
+    assert led.users.get(uid)["credits"] == pytest.approx(4.75) == led.recompute(uid)
+    led.charge(uid, 0.25)
+    assert led.balance_usd(uid) == pytest.approx(4.5) == led.recompute(uid)
+
+
+def test_charges_racing_profile_writes_keep_the_balance_equal_to_the_rows(any_led):
+    """#134, as the probe found it: charges land while the account renames
+    itself and changes its mats from other threads. The cached balance ends
+    equal to the rows' sum (it drifted by 19% of what was charged on sqlite,
+    56% on Postgres)."""
+    led = any_led
+    uid = led.users.upsert_by_email("player@example.com")["user_id"]
+    led.grant(uid, 5.0, by="owner")
+    done = threading.Event()
+
+    def flood(k: int) -> None:
+        i = 0
+        while not done.is_set():
+            if (i + k) % 2:
+                led.users.set_mats(uid, {"share": bool(i % 2)})
+            else:
+                led.users.rename(uid, f"tester{i % 7}")
+            i += 1
+
+    threads = [threading.Thread(target=flood, args=(k,)) for k in range(4)]
+    for t in threads:
+        t.start()
+    try:
+        for _ in range(150):
+            led.charge(uid, 0.01)
+    finally:
+        done.set()
+        for t in threads:
+            t.join()
+    assert led.recompute(uid) == pytest.approx(3.5)
+    assert led.balance_usd(uid) == pytest.approx(3.5)
+
+
+def test_a_drifted_balance_is_put_back_from_the_rows_the_grants_read(led, caplog):
+    """The backstop under #134: `ensure_grants` already reads the account's
+    rows, so a cached balance that disagrees with them (a writer that put a
+    stale one back) is set to their sum there, and logged as `credits.drift`."""
+    from fullpod_server.auth import USERS
+
+    uid = _uid(led)
+    led.grant(uid, 5.0, by="owner")
+    led.charge(uid, 1.0)
+    led.store.put(USERS, uid, {**led.users.get(uid), "credits": 5.0})  # the charge, lost
+    assert led.balance_usd(uid) == 5.0
+    with caplog.at_level("WARNING"):
+        led.ensure_grants(led.users.get(uid))
+    assert led.balance_usd(uid) == pytest.approx(4.0) == led.recompute(uid)
+    assert "credits.drift" in caplog.text
+
+
 def test_usage_rows_charge_the_account_they_belong_to(tmp_path, monkeypatch):
     store = SqliteStore(tmp_path / "u.sqlite3")
     users = UserStore(store)

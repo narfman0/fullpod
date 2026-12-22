@@ -47,6 +47,37 @@ def test_documents_and_logs_conformance(tmp_path):
         s.close()
 
 
+def test_patch_writes_only_the_named_fields_conformance(tmp_path):
+    """`patch` (#134): set or remove top-level fields of one existing
+    document, whole values replaced, every other field as the database has
+    it — never a field from the caller's older read."""
+    for name, s in _backends(tmp_path):
+        s.put("users", "u1", {"user_id": "u1", "credits": 4.5, "mats": {"a": 1, "b": 2}, "password": "x"})
+        s.put("users", "u2", {"user_id": "u2", "credits": 1.0})
+        assert s.patch("users", "u1", {"name": 'it\'s "quoted"', "mats": {"c": [1, True, None]}, "n": 3}), name
+        assert s.get("users", "u1") == {
+            "user_id": "u1",
+            "credits": 4.5,
+            "mats": {"c": [1, True, None]},  # replaced whole, not merged
+            "password": "x",
+            "name": 'it\'s "quoted"',
+            "n": 3,
+        }, name
+        assert s.patch("users", "u1", {}, ("password", "absent")), name
+        assert "password" not in s.get("users", "u1") and s.get("users", "u1")["credits"] == 4.5, name
+        assert s.patch("users", "u1", {"credits": 4.25, "ok": False}, ("n",)), name
+        assert s.get("users", "u1")["credits"] == 4.25 and s.get("users", "u1")["ok"] is False, name
+        assert "n" not in s.get("users", "u1"), name
+        assert s.get("users", "u2") == {"user_id": "u2", "credits": 1.0}, name  # no other document
+        assert not s.patch("users", "nobody", {"credits": 1.0}) and s.get("users", "nobody") is None, name
+        for bad in ("a.b", "a b", '"', ""):
+            with pytest.raises(ValueError):
+                s.patch("users", "u1", {bad: 1})
+            with pytest.raises(ValueError):
+                s.patch("users", "u1", {}, (bad,))
+        s.close()
+
+
 def test_filtered_reads_conformance(tmp_path):
     """`where`: equality, a dotted path into a nested object, "any of", AND
     across keys, numbers and bools — the same answer on every backend."""

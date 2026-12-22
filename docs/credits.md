@@ -21,6 +21,18 @@ row, under the ledger's lock (a pilot decision's charge used to re-read
 every row the account ever posted, #132); an account with no cache yet is
 recomputed from its rows.
 
+The ledger is the cache's only writer. Every other change to the user
+record — a rename, mats, token art, report emails, history visibility, a
+hidden game, a password, the plan, the role, the Patreon link, a sign-in's
+`last_seen` — writes only its own field (`UserStore._write`, the store's
+`patch`), never the whole record it read. A whole-record write from a
+read taken before a charge landed used to put the old balance back, and
+once the cache moved by delta that charge was lost for good: an account
+renaming itself in a loop while its pilots played kept 19% of what it was
+charged on sqlite and 56% on Postgres (#134). As a backstop,
+`ensure_grants`, which reads the account's rows anyway, sets a cache that
+disagrees with their sum back to it and logs `credits.drift`.
+
 Everything is USD, because the usage ledger already is. A friendlier unit
 ("40 credits") would be a second exchange rate to keep honest; if the owner
 wants one it is a rendering, not a second number.

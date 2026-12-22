@@ -35,6 +35,14 @@ on a database a network away. `where` is deliberately small:
 
 Anything richer stays a Python filter over the narrowed result. One known
 seam between the backends, used by no caller: on sqlite `true` equals `1`.
+
+**Field updates.** `put` writes a whole document, so a read-modify-`put`
+writes back every field it read, including one another writer changed in
+between. `patch(collection, id, fields, drop=…)` sets (or removes) only the
+named top-level fields of an existing document, in one statement, so two
+writers of different fields never undo each other. The user record is
+written this way: the credit ledger moves its cached balance while the
+account renames itself or changes a preference (#134, docs/credits.md).
 """
 
 from __future__ import annotations
@@ -61,6 +69,7 @@ T = TypeVar("T")
 class DocumentStore(Protocol):
     def get(self, collection: str, doc_id: str) -> dict | None: ...
     def put(self, collection: str, doc_id: str, doc: dict) -> None: ...
+    def patch(self, collection: str, doc_id: str, fields: Mapping[str, Any], drop: Iterable[str] = ()) -> bool: ...
     def delete(self, collection: str, doc_id: str) -> bool: ...
     def delete_older(self, collection: str, before: float) -> int: ...
     def list(self, collection: str, where: Where | None = None) -> list[dict]: ...
@@ -85,6 +94,15 @@ def _clauses(where: Where | None) -> list[tuple[list[str], tuple[Scalar, ...]]]:
             raise ValueError(f"where: {key!r} needs a string, number or bool (or a non-empty collection of them)")
         out.append((key.split("."), values))
     return out
+
+
+def _patch_keys(fields: Mapping[str, Any], drop: Iterable[str]) -> tuple[list[str], list[str]]:
+    """`patch`'s top-level field names, validated once for both backends."""
+    keys, gone = list(fields), list(drop)
+    for key in (*keys, *gone):
+        if "." in key or not _KEY.fullmatch(key):
+            raise ValueError(f"patch: bad field name {key!r}")
+    return keys, gone
 
 
 _SCHEMA = """
@@ -156,6 +174,27 @@ class SqliteStore:
                 "ON CONFLICT(collection, id) DO UPDATE SET body=excluded.body, updated=excluded.updated",
                 (collection, doc_id, json.dumps(doc), time.time()),
             )
+
+    def patch(self, collection: str, doc_id: str, fields: Mapping[str, Any], drop: Iterable[str] = ()) -> bool:
+        """Set `fields` and remove `drop` — top-level fields of one existing
+        document — in one statement, leaving every other field as the
+        database holds it (the module docstring, "Field updates"). False
+        when there is no such document; nothing is created."""
+        keys, gone = _patch_keys(fields, drop)
+        body, params = "body", []
+        if keys:
+            body = f"json_set({body}, {', '.join('?, json(?)' for _ in keys)})"
+            for k in keys:
+                params += [f'$."{k}"', json.dumps(fields[k])]
+        if gone:
+            body = f"json_remove({body}, {', '.join('?' for _ in gone)})"
+            params += [f'$."{k}"' for k in gone]
+        with self._write_lock:
+            cur = self._conn().execute(
+                f"UPDATE documents SET body={body}, updated=? WHERE collection=? AND id=?",
+                (*params, time.time(), collection, doc_id),
+            )
+            return cur.rowcount > 0
 
     def delete(self, collection: str, doc_id: str) -> bool:
         with self._write_lock:
@@ -357,6 +396,22 @@ class PostgresStore:
                 (collection, doc_id, Jsonb(doc), time.time()),
             )
         )
+
+    def patch(self, collection: str, doc_id: str, fields: Mapping[str, Any], drop: Iterable[str] = ()) -> bool:
+        """`SqliteStore.patch`: `body || fields`, which replaces top-level
+        keys whole, then `- drop`."""
+        from psycopg.types.json import Jsonb
+
+        keys, gone = _patch_keys(fields, drop)
+
+        def q(cur):
+            cur.execute(
+                "UPDATE documents SET body=(body || %s) - %s::text[], updated=%s WHERE collection=%s AND id=%s",
+                (Jsonb({k: fields[k] for k in keys}), gone, time.time(), collection, doc_id),
+            )
+            return cur.rowcount > 0
+
+        return self._run(q)
 
     def delete(self, collection: str, doc_id: str) -> bool:
         def q(cur):
