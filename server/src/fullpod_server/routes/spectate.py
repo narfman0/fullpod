@@ -6,17 +6,19 @@ a person's name."""
 
 from __future__ import annotations
 
-import asyncio
-
 from fastapi import APIRouter
 
 from fullpod_server import shapes as S
 from fullpod_server.deps import Ident, Svc
 from fullpod_server.history import list_games
 from fullpod_server.services import Services
+from fullpod_server.shared_read import shared_read
 from fullpod_server.social import hidden_games
 
 router = APIRouter(prefix="/api")
+
+# How long one walk of the index answers every viewer's Spectate tab.
+SPECTATE_TTL_S = 10.0
 
 
 def _hidden_by_a_participant(svc: Services, summary: dict, cache: dict[str, set[str]]) -> bool:
@@ -63,5 +65,12 @@ async def spectate(ident: Ident, svc: Svc, limit: int = 20) -> S.Spectate:
     (finished, with a result and at least a turn, newest first; a game a
     participant hid stays out). No spend on the rows — this is what a
     visitor sees."""
-    live, recent = await asyncio.to_thread(spectate_lists, svc, max(1, min(limit, 50)))
+    n = max(1, min(limit, 50))
+    # The same lists for every viewer, made from the whole index once per
+    # `SPECTATE_TTL_S` and shared (#132): never a walk of every public game
+    # per request.
+    # Keyed by the index's version too, so a game that starts, ends or
+    # changes visibility shows at once.
+    version = getattr(svc.registry.index, "version", 0)
+    live, recent = await shared_read(svc, f"spectate:{n}", SPECTATE_TTL_S, lambda: spectate_lists(svc, n), version)
     return {"live": live, "recent": recent}

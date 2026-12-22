@@ -111,6 +111,37 @@ def test_recent_lists_public_finished_games_only(app_env):
         assert [g["game_id"] for g in c.get("/api/spectate").json()["recent"]] == ["pub1"]
 
 
+def test_every_viewer_shares_one_walk_of_the_index(app_env, monkeypatch):
+    """#132: every Spectate load walked the whole games index twice. The
+    lists are the same for every viewer, so one walk answers them all for
+    `SPECTATE_TTL_S`, and a write to the index (a game starts, ends or
+    changes visibility) is a fresh walk."""
+    from fullpod_server.routes import spectate as spectate_routes
+
+    walks = {"n": 0}
+    real = spectate_routes.spectate_lists
+
+    def counting(*a, **kw):
+        walks["n"] += 1
+        return real(*a, **kw)
+
+    monkeypatch.setattr(spectate_routes, "spectate_lists", counting)
+    games = app_env
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        _game(games, "pub1", owner=alice, seat_people={"You": alice})
+        index_games(c)
+        for email in ("bob@example.com", "carol@example.com", "dan@example.com"):
+            sign_in(c, email)
+            for _ in range(10):
+                assert [g["game_id"] for g in c.get("/api/spectate").json()["recent"]] == ["pub1"]
+        assert walks["n"] == 1
+        _game(games, "pub2", owner=alice, seat_people={"You": alice})
+        index_games(c)
+        assert [g["game_id"] for g in c.get("/api/spectate").json()["recent"]] == ["pub2", "pub1"]
+        assert walks["n"] == 2
+
+
 def test_live_lists_running_public_games_and_a_spectator_never_sees_a_hand(app_env):
     with TestClient(make_app()) as c:
         sign_in(c)

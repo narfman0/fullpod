@@ -50,6 +50,9 @@ class FollowStore:
         rows = self.store.list(FOLLOWS, where={"follower": follower})
         return [r["followee"] for r in sorted(rows, key=lambda r: r.get("created") or 0)]
 
+    def count_following(self, follower: str) -> int:
+        return len(self.store.list(FOLLOWS, where={"follower": follower}))
+
     def followers(self, followee: str) -> list[str]:
         """Who follows `followee` (one filtered read)."""
         return [r["follower"] for r in self.store.list(FOLLOWS, where={"followee": followee})]

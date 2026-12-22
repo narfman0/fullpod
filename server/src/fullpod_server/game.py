@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 from fullpod_server.archive import GameArchive, valid_id
 from fullpod_server.auth import OWNER_ID
@@ -400,6 +401,8 @@ class GameRegistry:
     archive: GameArchive | None = None
     _uploading: dict[str, asyncio.Task] = field(default_factory=dict)
     _upload_again: set[str] = field(default_factory=set)
+    # Resumes being prepared off the loop (`resume_off_loop`), by game id.
+    _resuming: dict[str, asyncio.Future] = field(default_factory=dict)
     # A running game's checkpoint in flight, and the turn the next one is for
     # (`checkpoint_soon`): a turn line during one runs it once more after.
     _checkpointing: dict[str, asyncio.Task] = field(default_factory=dict)
@@ -683,8 +686,6 @@ class GameRegistry:
         seat the record has no plan for (it was XMage's CPU until now) whose
         list's plan is not cached — the route gates and prices those as a new
         game's (`routes.games.gate_new_plans`)."""
-        from types import SimpleNamespace
-
         from fullpod_server.gameplan import needs_generation
 
         game_dir = self.game_dir(game_id)
@@ -698,6 +699,37 @@ class GameRegistry:
         return sum(needs_generation(d) for d in resume_ai_decks(game_dir, events, opponent))
 
     def resume(self, game_id: str, opponent: str | None = None, engine_pin: str | None = None) -> Game:
+        """`prepare_resume` then `start_resumed`, in one call (on the loop: the
+        route runs the first in a thread, `resume_off_loop`)."""
+        return self.start_resumed(self.prepare_resume(game_id, opponent, engine_pin))
+
+    async def resume_off_loop(self, game_id: str, opponent: str | None = None, engine_pin: str | None = None) -> Game:
+        """`resume`, with the record's whole-file reads (its summary, the
+        stream and its board fold, the engine log's span) in a thread
+        holding the encode slot (`read_gate`, #132), and the start on the
+        loop. A second resume of the same game while one prepares waits for
+        it, then raises `ValueError` (the caller's 409: rejoin it) when it
+        started the game."""
+        from fullpod_server.read_gate import encode_slot
+
+        while (pending := self._resuming.get(game_id)) is not None:
+            await asyncio.shield(pending)
+        if game_id in self.games:
+            raise ValueError("this game is already running — rejoin it")
+        done = self._resuming[game_id] = asyncio.get_running_loop().create_future()
+        try:
+            async with encode_slot():
+                prepared = await asyncio.to_thread(self.prepare_resume, game_id, opponent, engine_pin)
+            return self.start_resumed(prepared)
+        finally:
+            self._resuming.pop(game_id, None)
+            done.set_result(None)
+
+    def resuming(self, game_id: str) -> bool:
+        """Is a resume of this game being prepared (`resume_off_loop`)?"""
+        return game_id in self._resuming
+
+    def prepare_resume(self, game_id: str, opponent: str | None = None, engine_pin: str | None = None):
         """Bring a paused game back (docs/save-resume.md): same id, same event
         stream, a fresh engine game from the recorded seed and decklists, the
         recorded decisions replayed by the engine's feeder — or, when the
@@ -769,6 +801,35 @@ class GameRegistry:
                     "deck_name": (joined.get(seat) or {}).get("deck"),
                 }
             )
+        return SimpleNamespace(
+            game_id=game_id,
+            game_dir=game_dir,
+            summary=summary,
+            stream=stream,
+            events=events,
+            created=created,
+            joined=joined,
+            record=record,
+            hold_seq=hold_seq,
+            total=total,
+            snapshot=snapshot,
+            pin_from=pin_from,
+            from_snapshot=from_snapshot,
+            human_deck_dck=human_deck.read_text() if human_deck else None,
+            ai_decks=ai_decks,
+            owner=owner,
+            host_person=host_person,
+            guests=guests,
+            opponent=opponent,
+        )
+
+    def start_resumed(self, p) -> Game:
+        """The loop's half of a resume: the game, its driver and its task,
+        from what `prepare_resume` read."""
+        game_id, stream, events, created, joined = p.game_id, p.stream, p.events, p.created, p.joined
+        game_dir, summary, record, hold_seq, total = p.game_dir, p.summary, p.record, p.hold_seq, p.total
+        snapshot, pin_from, from_snapshot, ai_decks = p.snapshot, p.pin_from, p.from_snapshot, p.ai_decks
+        owner, host_person, guests = p.owner, p.host_person, p.guests
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
         game.visibility = record_visibility(events)
@@ -802,7 +863,7 @@ class GameRegistry:
                 stream,
                 router,
                 game_dir,
-                human_deck_dck=human_deck.read_text() if human_deck else None,
+                human_deck_dck=p.human_deck_dck,
                 human_deck_name=(joined.get("You") or {}).get("deck"),
                 card_index=self.cards,
                 ai_decks=ai_decks,
@@ -839,7 +900,7 @@ class GameRegistry:
             replaying=total,
             hold_seq=hold_seq,
             from_snapshot=from_snapshot,
-            opponent=opponent,
+            opponent=p.opponent,
             engine_pin_from=pin_from,
         )
         return game

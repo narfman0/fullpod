@@ -769,3 +769,58 @@ def test_a_private_games_stranger_is_refused_from_its_index_row_without_reading_
         assert reads["n"] == 0
         sign_in(c, "alice@example.com")
         assert c.get("/api/games/priv1").status_code == 200 and reads["n"] == 1
+
+
+def test_an_account_joins_game_sockets_a_few_times_a_minute(app_env, monkeypatch):
+    """#132: a reconnect's tail is free of the read gate, so one account
+    rejoining as fast as it could made the box subscribe, redact and send a
+    tail each time (1,989 rejoins in 9 s). An account joins at most
+    `SOCKET_JOINS_PER_MINUTE` a minute; past it the socket closes 4429 and
+    the client waits out its backoff. The owner is not limited."""
+    from fullpod_server.routes import game_socket
+
+    monkeypatch.setattr(game_socket, "SOCKET_JOINS_PER_MINUTE", 3, raising=False)
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        sign_in(c, "tester@example.com")
+        since = LongPublicGame.EVENTS - 5
+        codes = [_join(c, f"/ws/games/{gid}?since={since}&sync=0")[1] for _ in range(4)]
+        assert codes == [None, None, None, 4429]
+        sign_in(c)
+        assert [_join(c, f"/ws/games/{gid}?since={since}&sync=0")[1] for _ in range(4)] == [None] * 4
+
+
+def test_a_fold_dropped_while_a_join_waits_is_not_refolded_uncharged(app_env, monkeypatch):
+    """#132: `_join` judged the board fold cheap from the cache, then `_play`
+    asked again after awaiting; a fold dropped in between (another game's
+    evicts it) made the join fold the whole stream without being charged.
+    The join decides once and keeps the fold it judged by."""
+    from fullpod_server import board_delta
+    from fullpod_server.routes import game_socket
+
+    refolds = {"n": 0}
+    real_refold = board_delta.refold_stream
+
+    def counting_refold(*a, **kw):
+        refolds["n"] += 1
+        return real_refold(*a, **kw)
+
+    monkeypatch.setattr(board_delta, "refold_stream", counting_refold)
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        game = c.app.state.services.registry.get(gid)
+        board_delta.forget()
+        board_delta.index_for_stream(gid, game.stream)  # the fold is cached and current
+        real_join = game_socket._join
+
+        async def join_then_evict(*a, **kw):
+            out = await real_join(*a, **kw)
+            board_delta.forget()  # dropped while the join awaits
+            return out
+
+        monkeypatch.setattr(game_socket, "_join", join_then_evict)
+        sign_in(c, "carol@example.com")
+        msgs, code = _join(c, f"/ws/games/{gid}?since={LongPublicGame.EVENTS - 1}")
+        assert code is None and refolds["n"] == 0
+        sync = [m for m in msgs if m["type"] == "board.sync"]
+        assert len(sync) == 1 and sync[0]["board"][0]["name"] == "x"

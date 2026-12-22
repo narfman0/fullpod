@@ -711,3 +711,14 @@ def test_open_tables_from_before_the_lobby_ids_are_backfilled_and_closed_ones_pr
     assert store.prune_done(keep_s=3600, now=done["updated"] + 60) == 0
     assert store.prune_done(keep_s=3600, now=done["updated"] + 7200) == 1
     assert store.get(done["table_id"]) is None and store.get(t["table_id"]) is not None
+
+
+def test_tables_opened_at_once_still_stop_at_the_cap(client):
+    """The count and the create are one step per host: sent together, a
+    host's creates can't all pass the count before any is written."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _as(client, "mallory@example.com")
+    with ThreadPoolExecutor(12) as pool:
+        codes = list(pool.map(lambda _: client.post("/api/tables", json={"name": "M"}).status_code, range(12)))
+    assert sorted(codes) == [200] * 3 + [409] * 9

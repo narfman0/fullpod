@@ -36,6 +36,9 @@ from fullpod_server.token_art import set_override
 logger = logging.getLogger(__name__)
 
 USERS = "users"
+# Moves on every display-name change in this process: the key of people
+# search's shared list of names (`UserStore.searchable`, #132).
+NAMES_VERSION = 0
 AUTH = "auth"  # docs: tokens, pending
 SESSION_COOKIE = "fp_session"
 SESSION_DAYS = 90
@@ -260,6 +263,8 @@ class UserStore:
             return None
         user["name"] = name.strip()[:24].strip()
         self.store.put(USERS, user_id, user)
+        global NAMES_VERSION
+        NAMES_VERSION += 1  # people search's shared list is stale now (`searchable`)
         return user
 
     def set_history_visibility(self, user_id: str, visibility: str) -> dict | None:
@@ -315,6 +320,16 @@ class UserStore:
         user["mats"] = normalize_prefs(prefs)
         self.store.put(USERS, user_id, user)
         return user
+
+    def searchable(self) -> list[tuple[str, str]]:
+        """(lower-case display name, user id) of every account search may
+        find — named, and not by its email's local-part — oldest first:
+        what `routes.people.search_people` shares between searches."""
+        return [
+            ((u.get("name") or "").lower(), u["user_id"])
+            for u in self.list()
+            if (u.get("name") or "") and not name_is_email(u)
+        ]
 
     def search(self, text: str, limit: int = 20) -> list[dict]:
         """Accounts whose display name contains `text` (case-insensitive); [] for a blank query.

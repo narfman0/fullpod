@@ -620,6 +620,10 @@ def last_seq_of(path: Path) -> int:
             chunk *= 4
 
 
+# Resumes an hour, per account (#132): each reads the whole record and
+# starts an engine game.
+RESUMES_PER_HOUR = 20
+
 # How often a stopped game's visibility may change, per game (#132): each
 # change rewrites its row from the whole record and uploads it again.
 VISIBILITY_CHANGES_PER_HOUR = 12
@@ -924,8 +928,17 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
     svc.require_room(ident, new=False)
     if payer is not None:
         gate_new_plans(svc, payer, units, plans)
+    # A resume reads the whole record and starts an engine game: an account
+    # resumes at most `RESUMES_PER_HOUR` an hour (#132; pausing and resuming
+    # in a loop was free). A second seat's resume of the same game, arriving
+    # while this one prepares, waits for it and is told to rejoin.
+    if not ident.is_owner and not svc.registry.resuming(game_id):
+        if await asyncio.to_thread(svc.links.limited, f"resume:{ident.user_id}", RESUMES_PER_HOUR, 3600):
+            raise HTTPException(429, f"That's {RESUMES_PER_HOUR} resumes this hour — try again later")
+        if svc.registry.get(game_id) is not None:
+            raise HTTPException(409, "this game is already running — rejoin it")
     try:
-        game = svc.registry.resume(game_id, opponent=opponent, engine_pin=svc.engine_pin())
+        game = await svc.registry.resume_off_loop(game_id, opponent=opponent, engine_pin=svc.engine_pin())
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:

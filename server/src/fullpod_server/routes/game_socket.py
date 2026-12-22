@@ -38,6 +38,12 @@ CHAT_WINDOW_S = 10.0
 WS_MAX_BYTES = 64 * 1024
 WS_MAX_QUEUE = 4
 MAX_SOCKETS_PER_ACCOUNT = 12
+# Game-socket joins a minute, per account (#132): a reconnect's tail is free
+# of the read gate, so a client rejoining as fast as it can still made the
+# box subscribe, redact and send a 200-event tail each time. A player's
+# reconnects (a tab or three after a deploy, a phone on a bad network with
+# its backoff) are a handful a minute. The owner is not limited.
+SOCKET_JOINS_PER_MINUTE = 30
 
 # A long backlog (#130) is redacted and encoded in a thread this many events
 # at a time, one chunk per turn of the encode slot, and sent yielding to the
@@ -84,6 +90,13 @@ def seat_label(game, seat: str) -> str:
     return seat
 
 
+async def _refuse(ws: WebSocket, reason: str) -> None:
+    """Close with 4429. A client that rejoins in a loop has often left
+    already; the close to a gone socket is not an error of ours."""
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError, OSError):
+        await ws.close(code=4429, reason=reason)
+
+
 @router.websocket("/ws/games/{game_id}")
 async def game_socket(ws: WebSocket, game_id: str, since: int = 0, sync: int = 1) -> None:
     svc = ws_services(ws)
@@ -111,7 +124,12 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0, sync: int = 1
     # over a player's real use (a game in two tabs, a third watching another).
     with socket_slot(ws, "game_sockets", ident.user_id) as held:
         if not held:
-            await ws.close(code=4429, reason="too many open game sockets")
+            await _refuse(ws, "too many open game sockets")
+            return
+        if not ident.is_owner and await asyncio.to_thread(
+            svc.links.limited, f"ws-joins:{ident.user_id}", SOCKET_JOINS_PER_MINUTE, 60
+        ):
+            await _refuse(ws, "reconnecting too often — wait a moment")
             return
         await _serve(ws, svc, game, game_id, ident, since, bool(sync))
 
@@ -123,27 +141,34 @@ async def _join(ws: WebSocket, svc, game, game_id: str, ident, seat: str | None,
     is charged to the account (seated or not) and is the account's one
     costly read until the backlog is sent; refused, the socket closes 4429
     and the client waits out its backoff. A reconnect's tail is free.
-    Returns the ticket (None for a free join), or False when refused."""
+    Returns (the ticket — None for a free join, False when refused — and
+    the fold plan `_play` follows: whether the fold is long, and the cached
+    fold it may extend instead). The plan is decided here, once, with the
+    cached fold held: if the cache dropped it while the join awaited, `_play`
+    would otherwise fold the whole stream for a join that was never charged."""
     long_backlog = game.stream.last_seq + 1 - since > LIVE_TAIL_EVENTS
-    long_fold = sync and since > 0 and board_delta.unfolded(game_id, game.stream) > LIVE_TAIL_EVENTS
+    wants_fold = sync and since > 0
+    cached = board_delta.cached_stream_index(game_id, game.stream) if wants_fold else None
+    long_fold = wants_fold and board_delta.unfolded(game_id, game.stream) > LIVE_TAIL_EVENTS
+    plan = (long_fold, cached)
     if not (long_backlog or long_fold):
-        return None
+        return None, plan
     try:
-        return await admit(svc, Reader.account(ident), seated=seat is not None)
+        return await admit(svc, Reader.account(ident), seated=seat is not None), plan
     except HTTPException as exc:
-        await ws.close(code=4429, reason=str(exc.detail)[:120])
-        return False
+        await _refuse(ws, str(exc.detail)[:120])
+        return False, plan
 
 
 async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int, sync: bool) -> None:
     seat = my_seat(game, ident)
     human_seats: list[str] = list(game.human_seats)
     since = max(0, min(since, game.stream.last_seq + 1))
-    ticket = await _join(ws, svc, game, game_id, ident, seat, since, sync)
+    ticket, fold_plan = await _join(ws, svc, game, game_id, ident, seat, since, sync)
     if ticket is False:
         return
     try:
-        await _play(ws, svc, game, game_id, ident, seat, human_seats, since, sync, ticket)
+        await _play(ws, svc, game, game_id, ident, seat, human_seats, since, sync, ticket, fold_plan)
     finally:
         if ticket is not None:
             ticket.release()
@@ -160,6 +185,7 @@ async def _play(
     since: int,
     sync: bool,
     ticket: Ticket | None,
+    fold_plan: tuple[bool, board_delta.BoardIndex | None] = (False, None),
 ) -> None:
     # Tell the client which seat it is (None = spectator); the client keys
     # its hand/decisions off this instead of assuming "You". `idle_seat_s`
@@ -233,10 +259,12 @@ async def _play(
     # reconnect), which has its bases and takes none. A fold longer than a
     # live tail runs in a thread (#130; `_join` admitted it).
     if sync and since > 0:
-        base = None
-        if board_delta.unfolded(game_id, game.stream) > LIVE_TAIL_EVENTS:
+        long_fold, base = fold_plan
+        if long_fold:
             async with encode_slot():
                 base = await asyncio.to_thread(board_delta.refold_stream, game_id, game.stream, game.stream.snapshot())
+        # Not long when `_join` asked: the fold it held (`base`) stands in for
+        # the cache's if that was dropped since, so only the tail is folded.
         index = board_delta.index_for_stream(game_id, game.stream, base)
         for seq, board_seat, board in index.latest_before(since):
             out = visible_dict({"seq": seq, "type": "board.state", "seat": board_seat, "data": {"board": board}})

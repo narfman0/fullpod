@@ -167,12 +167,13 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
     await asyncio.to_thread(_refuse_past_limits, svc, ident)
     game = svc.registry.get(game_id) if game_id else None
     game_dir: Path | None = None
+    live: list = []  # a live game's events, as they stand (dicts made in the thread below)
     all_events: list[dict] = []
     pending: list[dict] = []
     if game is not None:
         if not ident.is_owner and ident.user_id not in game.seat_people().values() and game.owner != ident.user_id:
             raise HTTPException(404, "unknown game")
-        all_events = [e.to_dict() for e in game.stream.snapshot()]
+        live = game.stream.snapshot()
         pending = [
             {"request_id": rid, "seat": seat}
             for rid, seat in game.router._seats.items()
@@ -189,35 +190,43 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
             raise HTTPException(404, "unknown game")
         game_dir = await asyncio.to_thread(svc.game_dir, game_id)
         all_events = await asyncio.to_thread(load_events, svc, game_id)
-    # The window ends at the step the reporter was looking at (a replay
-    # scrubbed back, a report filed after the fact), else at the end.
     step = rp.report_step(body.model_dump())
-    seq = step.get("event_seq")
-    upto = [e for e in all_events if int(e.get("seq", -1)) <= seq] if isinstance(seq, int) else []
-    scoped = upto or all_events
-    # The engine's timings ride in their own field; the window is what happened.
-    events = [e for e in scoped if e.get("type") not in rp.PERF_TYPES][-50:]
-    # Boards are deltas (#76): the window's first board per seat goes in
-    # whole, so the capture reads without the stream before it.
-    events = await asyncio.to_thread(board_delta.whole_first, scoped, events)
-    rec = await asyncio.to_thread(
-        svc.reports.save,
-        game_id=game_id,
-        user_id=ident.user_id,
-        reporter=ident.name or (ident.email or "").split("@")[0] or ident.user_id,
-        seat=body.seat or None,
-        note=body.note,
-        expected=body.expected,
-        category=body.category,
-        cards=body.cards,
-        step=step,
-        events=events,
-        pending=pending,
-        provenance=rp.report_provenance(all_events, game_dir) if game_id else None,
-        perf=rp.report_perf(scoped) if game_id else None,
-        console=body.console,
-        client=request.headers.get("user-agent", ""),
-    )
+
+    def capture() -> tuple[dict, list[dict]]:
+        # Every pass over the whole stream here is in this thread, never on
+        # the loop (#132): a live game's events become dicts, the window is
+        # cut, the provenance and perf are read.
+        stream = [e.to_dict() for e in live] if game is not None else all_events
+        # The window ends at the step the reporter was looking at (a replay
+        # scrubbed back, a report filed after the fact), else at the end.
+        seq = step.get("event_seq")
+        upto = [e for e in stream if int(e.get("seq", -1)) <= seq] if isinstance(seq, int) else []
+        scoped = upto or stream
+        # The engine's timings ride in their own field; the window is what happened.
+        events = [e for e in scoped if e.get("type") not in rp.PERF_TYPES][-50:]
+        # Boards are deltas (#76): the window's first board per seat goes in
+        # whole, so the capture reads without the stream before it.
+        events = board_delta.whole_first(scoped, events)
+        rec = svc.reports.save(
+            game_id=game_id,
+            user_id=ident.user_id,
+            reporter=ident.name or (ident.email or "").split("@")[0] or ident.user_id,
+            seat=body.seat or None,
+            note=body.note,
+            expected=body.expected,
+            category=body.category,
+            cards=body.cards,
+            step=step,
+            events=events,
+            pending=pending,
+            provenance=rp.report_provenance(stream, game_dir) if game_id else None,
+            perf=rp.report_perf(scoped) if game_id else None,
+            console=body.console,
+            client=request.headers.get("user-agent", ""),
+        )
+        return rec, events
+
+    rec, events = await asyncio.to_thread(capture)
     log_event(
         logger,
         "report.filed",

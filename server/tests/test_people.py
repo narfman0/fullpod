@@ -171,3 +171,40 @@ def test_search_never_hands_out_an_email_local_part(client):  # noqa: F811
     # a name the account picks is findable again
     users.rename(old["user_id"], "Old Hand")
     assert [p["name"] for p in c.get("/api/people/search", params={"q": "old"}).json()["people"]] == ["Old Hand"]
+
+
+def test_searches_share_one_read_of_every_account(client, monkeypatch):  # noqa: F811
+    """#132: every search read every account (`UserStore.list`) on the event
+    loop. The names are read once per `SEARCH_TTL_S` and shared; a rename
+    is seen at once."""
+    users = UserStore()
+    named = users.upsert_by_email("named@example.com")
+    users.rename(named["user_id"], "Dorothea")
+    sign_in(client, "stranger@example.com")
+    reads = {"n": 0}
+    real = UserStore.list
+
+    def counting(self):
+        reads["n"] += 1
+        return real(self)
+
+    monkeypatch.setattr(UserStore, "list", counting)
+    for q in ("dor", "thea", "x", "Dorothea") * 10:
+        client.get("/api/people/search", params={"q": q})
+    assert reads["n"] == 1
+    assert [p["name"] for p in client.get("/api/people/search", params={"q": "dor"}).json()["people"]] == ["Dorothea"]
+    users.rename(named["user_id"], "Theodora")
+    assert [p["name"] for p in client.get("/api/people/search", params={"q": "theo"}).json()["people"]] == ["Theodora"]
+    assert reads["n"] == 2
+
+
+def test_an_account_follows_at_most_so_many_people(client, monkeypatch):  # noqa: F811
+    """#132: follows were uncapped, and the People tab reads every one."""
+    monkeypatch.setattr("fullpod_server.routes.people.MAX_FOLLOWING", 2, raising=False)
+    ids = [sign_in(client, f"p{i}@example.com") for i in range(3)]
+    sign_in(client, "follower@example.com")
+    assert [client.post(f"/api/users/{u}/follow").status_code for u in ids] == [200, 200, 409]
+    assert client.post(f"/api/users/{ids[0]}/follow").status_code == 200  # already following: no change
+    assert len(client.get("/api/people").json()["following"]) == 2
+    client.delete(f"/api/users/{ids[0]}/follow")
+    assert client.post(f"/api/users/{ids[2]}/follow").status_code == 200

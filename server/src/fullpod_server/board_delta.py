@@ -526,6 +526,12 @@ def index_for_stream(game_id: str, stream: Any, base: BoardIndex | None = None) 
     return index
 
 
+def cached_stream_index(game_id: str, stream: Any) -> BoardIndex | None:
+    """The cached fold of a live stream, if the cache holds one (a reader
+    keeps it to pass back to `index_for_stream` as `base`)."""
+    return _cached(game_id, ("live", id(stream)))
+
+
 def unfolded(game_id: str, stream: Any) -> int:
     """How many of a live stream's events `index_for_stream` would fold now."""
     index = _cached(game_id, ("live", id(stream)))

@@ -941,6 +941,59 @@ def test_resume_rebuilds_the_game_on_its_own_stream(tmp_path, monkeypatch):
         assert {g.game_id for g in app.state.registry.running()} == {"ok1", "ok2"}
 
 
+def test_a_resume_reads_its_record_off_the_loop_and_an_account_resumes_a_few_an_hour(tmp_path, monkeypatch):
+    """#132: a resume loaded the whole record (`EventStream.load`, its board
+    fold and the engine log's span) on the event loop, and pausing and
+    resuming in a loop was free. The record is read in a thread now, and an
+    account resumes at most `RESUMES_PER_HOUR` an hour (the owner is not
+    limited). Two resumes of one game at once start it once."""
+    import asyncio
+
+    from fullpod_server.events import EventStream
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.routes.games.RESUMES_PER_HOUR", 2, raising=False)
+    monkeypatch.setattr("fullpod_server.routes.games.llm_seats_on_resume", lambda *a: 0)  # no credit to gate
+    on_loop = []
+    real_load = EventStream.load
+
+    def load(path):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real_load(path)
+
+    monkeypatch.setattr(EventStream, "load", staticmethod(load))
+    app = make_app()
+    with TestClient(app) as client:
+        bob = sign_in(client, "bob@example.com")
+        for gid in ("r1", "r2", "r3", "r4"):
+            _paused_game(tmp_path, gid, owner=bob)
+        assert client.post("/api/games/r1/resume").status_code == 200
+        assert client.post("/api/games/r2/resume").status_code == 200
+        r = client.post("/api/games/r3/resume")
+        assert r.status_code == 429 and "2 resumes this hour" in r.json()["detail"]
+        assert on_loop == [False, False]
+        reg = app.state.registry
+
+        async def both():
+            return await asyncio.gather(
+                reg.resume_off_loop("r4", engine_pin="abc"),
+                reg.resume_off_loop("r4", engine_pin="abc"),
+                return_exceptions=True,
+            )
+
+        first, second = client.portal.call(both)
+        assert first.game_id == "r4" and isinstance(second, ValueError) and "rejoin" in str(second)
+        assert on_loop == [False, False, False]
+        sign_in(client)  # the owner
+        _paused_game(tmp_path, "r5")
+        assert client.post("/api/games/r5/resume").status_code == 200
+
+
 def test_a_resumed_ai_seat_keeps_the_plan_it_was_playing(tmp_path, monkeypatch):
     """A golden opponent's gameplan is reviewed by a person against its exact
     list and never generated (docs/golden-decks.md). A park/resume must not be
@@ -2090,3 +2143,30 @@ def test_a_stored_token_art_row_over_the_cap_still_loads_and_its_next_pick_trims
     art = client.post("/api/me/token-art", json={"signature": "elemental|1/1", "choice": pick}).json()["token_art"]
     assert len(art) == MAX_OVERRIDES and "tok0" not in art and "tok299" in art
     assert list(art)[-1] == "elemental|1/1"
+
+
+def test_a_report_on_a_live_game_captures_it_off_the_loop(client, monkeypatch):
+    """#132: a report on a live game turned the whole stream into dicts, cut
+    its window and read its provenance on the event loop. All of it runs in
+    a thread now, and the capture is the same."""
+    import asyncio
+
+    from fullpod_server import reports as rp
+
+    on_loop = []
+    real = rp.report_provenance
+
+    def provenance(events, game_dir):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        assert events and isinstance(events[0], dict)
+        return real(events, game_dir)
+
+    monkeypatch.setattr(rp, "report_provenance", provenance)
+    gid = client.post("/api/games", json={}).json()["game_id"]
+    r = client.post("/api/reports", json={"game_id": gid, "note": "stuck here", "category": "stuck"})
+    assert r.status_code == 200, r.text
+    assert on_loop == [False] and r.json()["events"] > 0

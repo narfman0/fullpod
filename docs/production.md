@@ -598,6 +598,125 @@ review) are counted per account per hour already (`credits.md` "How
 often", #66), in memory; the games-an-hour count is over the `games`
 index (step 4), so a restart forgets that one no longer.
 
+### What one request may cost (built, #132)
+
+Rule: no request, socket message or pilot decision that a non-owner
+account (or a signed-out visitor) can send does work that grows with the
+whole box — every user, game, table, report, follow, deck or usage row —
+or with one game record's size, unless something bounds it. The bound is
+one of these:
+
+- a rollup or index (one read, whatever the box holds);
+- a read filtered to the caller;
+- a cap per account;
+- the read gate (`read_gate.py`: charged, one at a time per reader, in a
+  thread, one encode at a time box-wide);
+- a thread and a shared answer (`shared_read.py`).
+
+Six security reviews found one more route each time a list like this was
+missing. It is kept true route by route: a new route, or a new store read
+in an old one, takes its line here. "Loop" means the event loop; "thread"
+means `asyncio.to_thread`.
+
+**Games** (`routes/games.py`, `routes/share.py`):
+- `GET /api/games` (History) and `GET /api/users/{id}/games`: the caller's
+  index rows (filtered by `people`), paged in a thread. Spend comes from
+  `usage_rollups` for the page's games only
+  (`cost-and-usage.md` "Rollups"); it used to come from the whole ledger,
+  on the loop.
+- `GET /api/games/{id}` and the share info read: an in-memory fold
+  (`InfoFold`), or for a record on disk its kept summary and its last
+  line. A private game's index row refuses a stranger before the record is
+  read or fetched.
+- `/events`, `/board` and their share twins: the read gate (#126, #128,
+  #130).
+- `POST …/visibility` on a stopped game: appends one line, then the read
+  gate and the encode slot for the row's rewrite. At most 12 changes per
+  game an hour.
+- `POST …/resume`: the record is read in a thread inside the encode slot
+  (`GameRegistry.resume_off_loop`). At most `RESUMES_PER_HOUR` (20) per
+  account. Running games are capped (`require_room`).
+- `POST /api/games`: capped at running games per account and games per
+  hour. `check_budget` reads rollups.
+- `POST …/cpu-speed`, `…/skip`, `…/pause`, `…/concede`, `DELETE`:
+  constant work.
+- `DELETE …/history`: host only; one filtered read.
+- `POST …/hide`: the visibility rule's read, as for info.
+
+**The game socket** (`/ws/games`):
+- At most 12 sockets per account, and at most `SOCKET_JOINS_PER_MINUTE`
+  (30) joins a minute per account. Past either, the socket closes with
+  4429.
+- A long backlog or fold goes through the read gate. The fold plan is
+  decided once, in `_join`, with the cached fold held, so a fold the cache
+  drops mid-join is never refolded uncharged.
+- Chat: 5 messages per 10 s per seat.
+
+**Tables** (`routes/tables.py`):
+- `POST /api/tables`: at most 3 open per host and 20 an hour. The count
+  and the create are one step per host.
+- `GET /api/tables`: three reads filtered to the caller (invites, hosts it
+  knows, its own seats), in a thread.
+- Invites: someone the host knows; at most 12 per table and 30 per host an
+  hour.
+- Table sockets: 12 per account.
+- `sweep_idle` reads the open tables once a minute, in a thread. Their
+  number is bounded by the per-host cap.
+- Closed tables are deleted after a week.
+
+**People and Spectate:**
+- `GET /api/people/search`: every account's name is read once per 30 s
+  (or when a name changes) and shared. Each search scans that list in
+  memory and reads at most 20 people, in a thread.
+- `GET /api/people`: in a thread. The account's follows are capped at
+  `MAX_FOLLOWING` (500).
+- `GET /api/spectate`: one walk of the index per 10 s (or when the index
+  changes), shared by every viewer.
+
+**Reports, reviews and generation:**
+- `POST /api/reports`: 10 an hour and 20 open per account. The capture
+  (the stream's dicts, its window, provenance and perf) runs in a thread.
+- `POST /review`: a stored review is one document read. A new review is
+  gated by plan, budget, credit and the hourly count, and its record is
+  read in a thread.
+- Gameplan and strengthen: the same gates, plus one pass at a time.
+
+**Accounts:**
+- Decks: 500 per account.
+- Personal access tokens: 20 per account.
+- `/api/me` and `/api/me/credits`: the account's rollup, plus its own
+  credit rows, in a thread.
+- Sign-in links: limited per address, per email and by the box's daily
+  mail cap.
+
+**Per LLM decision** (`pilot.py`): the budget and autopilot checks are
+one rollup read and one account read. The usage record is the row, three
+rollup writes and the account's charge, which moves the cached balance by
+its own row. Both run in a thread.
+
+**Owner only, and whole by design:**
+- `GET /api/usage`, `/api/admin/health`, `/api/admin/metrics`,
+  `/api/admin/users` and the daily digest read the whole ledger or user
+  list, in a thread.
+
+**Known and accepted:**
+- On sqlite a filtered read is a scan of its collection, done by SQLite in
+  C and off the GIL. Postgres has the index.
+- Unused sign-in link documents are never deleted. Their number grows
+  with the daily mail cap, not with any one account's requests.
+- A finished game stays in memory until the machine stops (#128).
+- The follow cap's count-then-write isn't atomic, so follows sent at once
+  can pass 500 by the number sent at once.
+
+Measured with the round-6 harness (`serve6.py`, 8 threads), before → after:
+
+| Flood | Loop lag p90 | Running game's append p90 | Third party's info read (median) | Notes |
+|---|---|---|---|---|
+| 32 History loads at once, 20k usage rows | 946 ms → 3.9 ms | 661 ms → 3 ms | 2.5 s → 7 ms | 600 loads took 39 s before; 20,000 took 21 s after |
+| 32 visibility flips at once, 4.5 MB record | 542 ms → 3.3 ms | 366 ms → 3.2 ms | 2.6 s → 14 ms | — |
+| 3,000 table creates by one account | — | — | — | Before: all succeeded, and a bystander's lobby blocked the loop 21 ms with 3,000 open tables (104–155 ms at 10,000). After: 3 succeed, and the lobby takes 3 ms |
+| 12 sockets rejoining a 199-event tail, 2,000 tries | 7.8 ms → 1.2 ms | — | — | Before: 1,989 tails sent in 9 s. After: 22 sent, the rest closed 4429 |
+
 ## Stage 2: a front tier and game hosts (designed, not built)
 
 ### When

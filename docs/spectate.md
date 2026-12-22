@@ -31,6 +31,10 @@ kept apart").
 
 Rows carry no spend (`usd` is 0) and no `hidden` flag — this is what a
 visitor sees, whoever asks; the owner's `all=` view stays on History.
+Because the lists are the same for everyone, one walk of the index
+answers every viewer for `SPECTATE_TTL_S` (10 s), or until the index
+changes (`shared_read.py`, #132): a request never walks every public game
+itself.
 
 ## The Spectate tab
 

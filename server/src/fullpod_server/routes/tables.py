@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import json
 import random
+import weakref
 
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 
@@ -138,14 +139,28 @@ async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) 
     name = (body.name or ident.name or "Host")[:24]
     visibility = normalize_visibility(body.visibility, "private")
     me = person(ident)
-    if not ident.is_owner:
-        # What one account may open (#132): every lobby it can reach reads them.
+    if ident.is_owner:
+        return _view(await asyncio.to_thread(svc.tables.create, me, name, body.seats or 2, visibility), ident, svc)
+    # What one account may open (#132): every lobby it can reach reads them.
+    # The count and the create are one step per host, so creates sent at
+    # once can't all pass the count before any is written.
+    async with _host_lock(me):
         if await asyncio.to_thread(svc.tables.open_hosted_by, me) >= MAX_OPEN_TABLES:
             raise HTTPException(409, f"You have {MAX_OPEN_TABLES} open tables — start or leave one first")
         if await asyncio.to_thread(svc.links.limited, f"tables:{me}", TABLES_PER_HOUR, 3600):
             raise HTTPException(429, f"That's {TABLES_PER_HOUR} tables this hour — try again later")
-    t = await asyncio.to_thread(svc.tables.create, me, name, body.seats or 2, visibility)
+        t = await asyncio.to_thread(svc.tables.create, me, name, body.seats or 2, visibility)
     return _view(t, ident, svc)
+
+
+_host_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def _host_lock(host: str) -> asyncio.Lock:
+    lock = _host_locks.get(host)
+    if lock is None:
+        lock = _host_locks[host] = asyncio.Lock()
+    return lock
 
 
 @router.get("/api/tables/{code}")

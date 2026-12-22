@@ -1280,6 +1280,9 @@ export interface paths {
         /**
          * Search People
          * @description Accounts by display name (substring, case-insensitive); never yourself.
+         *     The names are read from every account once per `SEARCH_TTL_S` and shared
+         *     (#132); a search is a scan of that list in memory, and the people it
+         *     finds are read in a thread.
          */
         get: operations["search_people_api_people_search_get"];
         put?: never;
