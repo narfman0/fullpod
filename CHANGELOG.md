@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-22 — 491f677d
+
+This update focuses on security, game fairness, and information privacy—sign-in is now safer, hidden information stays hidden, and game state handling is more robust.
+
+**Changes**
+- Sign-in links from email now open a confirmation page instead of signing you in directly
+- New accounts start without a display name—set one under Play → Your name to be findable in searches
+- Host Skip now requires waiting five minutes after a decision starts before it can be used
+- Undo votes now count disconnected or skipped players as voting no
+- Hidden information stays hidden: opponents won't see which card you picked from your library or hand, or a computer opponent's picks, until the game ends
+- Paused games now hide other players' hands like running games do
+- Invalid answers no longer end the table—the game simply asks the question again
+- Hosts can maintain up to three open tables and invite players they follow or have played with previously
+
 ## 2026-12-19 — 15de7577
 
 Card art and token art now persist correctly when you rejoin a game or reload the page during play.
