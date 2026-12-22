@@ -729,7 +729,13 @@ async def game_info_data(game_id: str, ident: Identity | None, svc: Services) ->
         return {
             "game_id": game_id,
             "live": game.running,
-            "status": "running" if game.running else ("aborted" if (finished or {}).get("aborted") else "finished"),
+            # The record decides: `game.finished` is on the stream a moment
+            # before the driver task unwinds and `running` drops.
+            "status": (
+                "running"
+                if game.running and finished is None
+                else ("aborted" if (finished or {}).get("aborted") else "finished")
+            ),
             "resume": resume_state(
                 {"finished": finished is not None, "aborted": bool((finished or {}).get("aborted"))},
                 game.running,
