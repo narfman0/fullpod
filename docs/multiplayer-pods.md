@@ -136,7 +136,8 @@ by the host at any time.
 - **Where it lives.** On the table document (`tables.visibility`), on
   `game.created` (`data.visibility`) so the record carries it, and on a
   `game.visibility` event whenever the host changes it (the last one
-  wins). `Game.visibility` mirrors the record in memory; a resume reads
+  wins; a stopped game's at most 12 times an hour, `share-replays.md`
+  "What a read costs"). `Game.visibility` mirrors the record in memory; a resume reads
   it back; `history.summarize_game` reports it per row; going private
   clears `game.spectators` and closes their sockets (`4403`). A change on
   a playing table's game updates the table and the other way round, so

@@ -11,6 +11,8 @@ import contextlib
 import json
 import logging
 import random
+import time
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -281,6 +283,16 @@ def history_visible(svc: Services, game_id: str, ident: Identity | None) -> dict
     The record is read through `svc.game_dir`, so a finished game that is
     only in the bucket is fetched here, for whatever the caller reads next;
     it blocks on that fetch, so an async route asks `visible_record`."""
+    # The index row answers "may this reader see it?" for a private game
+    # without reading the record, or fetching it from the bucket (#132).
+    row = svc.registry.index.get(game_id) if svc.registry.index is not None else None
+    if (
+        row is not None
+        and row.get("summary") is not None
+        and row.get("visibility") != "public"
+        and (ident is None or (not ident.is_owner and ident.user_id not in (row.get("people") or [])))
+    ):
+        raise HTTPException(404, "unknown game")
     try:
         s = summarize_game(svc.game_dir(game_id))
     except FetchFailed as exc:
@@ -608,6 +620,38 @@ def last_seq_of(path: Path) -> int:
             chunk *= 4
 
 
+# How often a stopped game's visibility may change, per game (#132): each
+# change rewrites its row from the whole record and uploads it again.
+VISIBILITY_CHANGES_PER_HOUR = 12
+
+_record_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def record_lock(game_id: str) -> asyncio.Lock:
+    """The lock a write to a stopped game's record takes (`append_record_line`)."""
+    lock = _record_locks.get(game_id)
+    if lock is None:
+        lock = _record_locks[game_id] = asyncio.Lock()
+    return lock
+
+
+def append_record_line(path: Path, type: str, data: dict) -> dict:
+    """One event on the end of a stopped game's record, numbered after its
+    last (`last_seq_of`), without reading the rest: what
+    `EventStream.load(path).append` wrote, for the cost of the file's tail.
+    The caller holds `record_lock`."""
+    event = {"seq": last_seq_of(path) + 1, "ts": time.time(), "type": type, "data": data}
+    cut = False
+    with open(path, "rb") as f:
+        if f.seek(0, 2):
+            f.seek(-1, 2)
+            cut = f.read(1) != b"\n"
+    with open(path, "a", encoding="utf-8") as f:
+        # A write cut short left a partial line: it stays one line, skipped by readers.
+        f.write(("\n" if cut else "") + json.dumps(event, separators=(",", ":")) + "\n")
+    return event
+
+
 @router.get("/api/games/{game_id}/events")
 async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boards: int = 1) -> S.GameEvents:
     """The event stream of a game (for replays): live from memory, else from
@@ -750,12 +794,24 @@ async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc)
         if not record_host(s, ident):
             raise HTTPException(403, "only the host changes who can watch")
         if s["visibility"] != visibility:
-            # A write to a stopped game: its row is rewritten (a new gen)
-            # and the bucket's copy uploaded again.
-            path = await asyncio.to_thread(lambda: svc.game_dir(game_id) / "events.jsonl")
-            stream = await asyncio.to_thread(EventStream.load, path)
-            await stream.append("game.visibility", {"visibility": visibility, "by": ident.user_id})
-            await svc.registry.reindex(game_id)
+            # A write to a stopped game: one line on its record, then its row
+            # is rewritten (a new gen) and the bucket's copy uploaded again.
+            # The rewrite summarizes the whole record, so it is a costly read
+            # (#132): limited per game, admitted like one and done in the
+            # encode slot. The line is appended without loading the record,
+            # under the game's own lock so two flips never share a seq.
+            async with await admit(svc, reader_of(ident), seated=True):
+                if not ident.is_owner and await asyncio.to_thread(
+                    svc.links.limited, f"visibility:{game_id}", VISIBILITY_CHANGES_PER_HOUR, 3600
+                ):
+                    raise HTTPException(429, "This game's visibility changed too often this hour — try again later")
+                path = await asyncio.to_thread(lambda: svc.game_dir(game_id) / "events.jsonl")
+                async with record_lock(game_id):
+                    await asyncio.to_thread(
+                        append_record_line, path, "game.visibility", {"visibility": visibility, "by": ident.user_id}
+                    )
+                async with encode_slot():
+                    await svc.registry.reindex(game_id)
     table = svc.tables.by_game(game_id)
     if table is not None and table.get("visibility") != visibility:
         svc.tables.set_visibility(table, None, visibility)

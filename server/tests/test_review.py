@@ -294,3 +294,35 @@ def test_review_route_gates_and_caches(app_env):
         sign_in(c)
         live = c.post("/api/games", json={}).json()["game_id"]
         assert c.post(f"/api/games/{live}/review", json={}).status_code == 409
+
+
+def test_a_stored_review_is_returned_without_reading_the_record(app_env, monkeypatch):
+    """#132: POST /review with a stored review read the whole record
+    (`load_events`) and scanned it on the loop, every time, with no charge
+    or limit — the cached review needs neither."""
+    from fullpod_server.routes import review as review_routes
+
+    games, fake = app_env
+    with TestClient(make_app()) as c:
+        sign_in(c)
+        users = UserStore()
+        alice = users.upsert_by_email("alice@example.com")["user_id"]
+        bob = users.upsert_by_email("bob@example.com")["user_id"]
+        users.set_plan(alice, "pro")
+        d = games / "g1"
+        d.mkdir(parents=True)
+        (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in _events({"You": alice, "P2": bob})))
+        loads = {"n": 0}
+        real = review_routes.load_events
+
+        def counting(*a, **kw):
+            loads["n"] += 1
+            return real(*a, **kw)
+
+        monkeypatch.setattr(review_routes, "load_events", counting)
+        sign_in(c, "alice@example.com")
+        assert c.post("/api/games/g1/review", json={}).json()["cached"] is False
+        assert loads["n"] == 1
+        for _ in range(20):
+            assert c.post("/api/games/g1/review", json={}).json()["cached"] is True
+        assert loads["n"] == 1 and len(fake.calls) == 1

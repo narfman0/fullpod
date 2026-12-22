@@ -102,11 +102,20 @@ async def post_review(game_id: str, body: ReviewRequest, ident: Ident, svc: Svc)
     summary = await _record(svc, game_id, ident)
     which = _seat(summary, ident, body.seat)
     force = body.force and ident.is_owner
-    if force or _cached(game_id, which) is None:
-        require_llm(ident)
-        check_budget(svc, ident, "review")
-        svc.require_generation_room(ident, "review")
-    events = await asyncio.to_thread(load_events, svc, game_id)
-    return await asyncio.to_thread(
-        review_game, game_id, events, which, gameplan=gameplan_for(events, which), user=ident.user_id, force=force
-    )
+    if not force:
+        # A stored review is a document read: the record is read (whole) only
+        # to write a new one, which the gates below charge (#132).
+        stored = await asyncio.to_thread(_cached, game_id, which)
+        if stored is not None:
+            return stored
+    require_llm(ident)
+    check_budget(svc, ident, "review")
+    svc.require_generation_room(ident, "review")
+
+    def generate() -> dict:
+        events = load_events(svc, game_id)
+        return review_game(
+            game_id, events, which, gameplan=gameplan_for(events, which), user=ident.user_id, force=force
+        )
+
+    return await asyncio.to_thread(generate)

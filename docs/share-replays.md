@@ -169,7 +169,23 @@ with no cookie at all.
   The summary a disk read checks visibility with (`summarize_game`) still
   parses the file on its first read, in a thread outside the gate; it is
   kept per file for as long as the file is unchanged, so rotating games
-  doesn't repeat it.
+  doesn't repeat it. A private game's index row answers a stranger (or a
+  signed-out reader) first, so their 404 reads no record and fetches
+  nothing from the bucket (#132).
+  Writes that rework a whole record go through the gate too (#132): a
+  stopped game's visibility change appends one line, numbered after the
+  file's last (`append_record_line`, under the game's `record_lock`), and
+  then rewrites the game's row, which summarizes the record. So it is
+  admitted as a seated read, the rewrite holds the encode slot, and a game
+  changes visibility at most `VISIBILITY_CHANGES_PER_HOUR` (12) times an
+  hour (the owner is not limited; setting the value it already has is no
+  change). It used to load the whole record (`EventStream.load`) to append
+  the line, ungated. Measured (round-6 harness, the account's own paused
+  12k-event record, 32 flips at a time, 400 in all): before, all 400 were
+  answered, the loop lagged p90 542 ms, a running game's append lagged
+  p90 366 ms, and a third party's info read took a median 2.6 s. After,
+  20,000 flips: 12 changed the record, the rest were `429` or no change;
+  loop lag p90 3.3 ms, append p90 3.2 ms, info read median 14 ms.
   A finished game's socket join is the same chunked, gated encode: its
   frames are the reader's seat's view one event at a time, not the kept
   `/events` body, so the kept body isn't reused there.

@@ -677,3 +677,95 @@ def test_a_long_body_is_encoded_in_chunks_byte_for_byte(monkeypatch):
     ] + [{"seq": 30, "ts": 31.0, "type": "board.state", "seat": "You", "data": {"board_ref": 30}}]
     for n in (0, 1, 7, 8, 31):
         assert routes.encode_events(events[:n]) == routes._GAME_EVENTS.dump_json({"events": events[:n]})
+
+
+def test_a_stopped_games_visibility_change_appends_one_line_and_is_limited(app_env, monkeypatch):
+    """#132: flipping a stopped game's visibility loaded the whole record
+    (`EventStream.load`), outside the read gate, as often as the host liked.
+    It appends one line numbered after the file's last, takes the gate
+    (one at a time, charged as a seated read) and is limited per game."""
+    from fullpod_server.events import EventStream
+    from fullpod_server.routes import games as games_routes
+
+    loads = {"n": 0}
+    real_load = EventStream.load
+
+    def counting_load(path):
+        loads["n"] += 1
+        return real_load(path)
+
+    monkeypatch.setattr(EventStream, "load", staticmethod(counting_load))
+    monkeypatch.setattr(games_routes, "VISIBILITY_CHANGES_PER_HOUR", 4)
+    games = app_env
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        _game(games, "flip1", owner=alice, seat_people={"You": alice}, visibility="private", finished=False)
+        index_games(c)
+        admits = {"n": 0}
+        real_admit = games_routes.admit
+
+        async def counting_admit(*a, **kw):
+            admits["n"] += 1
+            return await real_admit(*a, **kw)
+
+        monkeypatch.setattr(games_routes, "admit", counting_admit)
+        codes = [
+            c.post("/api/games/flip1/visibility", json={"visibility": v}).status_code
+            for v in ("public", "private", "public", "private", "public")
+        ]
+        assert codes == [200, 200, 200, 200, 429]
+        assert loads["n"] == 0 and admits["n"] == 5  # the 5th is admitted, then over the game's limit
+        # the same value again is no change: never limited
+        assert c.post("/api/games/flip1/visibility", json={"visibility": "private"}).status_code == 200
+        lines = [json.loads(x) for x in (games / "flip1" / "events.jsonl").read_text().splitlines()]
+        assert [e["seq"] for e in lines] == list(range(len(lines)))
+        assert [e["data"]["visibility"] for e in lines if e["type"] == "game.visibility"] == [
+            "public",
+            "private",
+            "public",
+            "private",
+        ]
+        assert c.get("/api/games/flip1").json()["visibility"] == "private"
+        # what a stranger sees follows: private is 404, public reads
+        sign_in(c, "carol@example.com")
+        assert c.get("/api/games/flip1").status_code == 404
+
+
+def test_a_record_cut_short_still_gets_its_visibility_line_on_a_line_of_its_own(tmp_path):
+    from fullpod_server.routes.games import append_record_line
+
+    path = tmp_path / "events.jsonl"
+    path.write_text('{"seq":0,"ts":1,"type":"game.created","data":{}}\n{"seq":1,"ts":1,"type":"x","da')
+    ev = append_record_line(path, "game.visibility", {"visibility": "public"})
+    assert ev["seq"] == 1
+    lines = path.read_text().splitlines()
+    assert json.loads(lines[-1])["type"] == "game.visibility" and len(lines) == 3
+
+
+def test_a_private_games_stranger_is_refused_from_its_index_row_without_reading_it(app_env, monkeypatch):
+    """#132: every read of a stopped game summarized its record (fetched from
+    the bucket if it had to) before asking whether the reader may see it.
+    A private game's index row answers a stranger first."""
+    from fullpod_server.routes import games as games_routes
+
+    games = app_env
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        _game(games, "priv1", owner=alice, seat_people={"You": alice}, visibility="private")
+        index_games(c)
+        reads = {"n": 0}
+        real = games_routes.summarize_game
+
+        def counting(d, *a, **kw):
+            reads["n"] += 1
+            return real(d, *a, **kw)
+
+        monkeypatch.setattr(games_routes, "summarize_game", counting)
+        sign_in(c, "carol@example.com")
+        assert c.get("/api/games/priv1").status_code == 404
+        assert c.get("/api/games/priv1/events").status_code == 404
+        c.cookies.clear()
+        assert c.get("/api/share/games/priv1").status_code == 404
+        assert reads["n"] == 0
+        sign_in(c, "alice@example.com")
+        assert c.get("/api/games/priv1").status_code == 200 and reads["n"] == 1
