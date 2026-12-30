@@ -513,7 +513,9 @@ file and moved into place), the way the XMage server's own `saveGame` did.
 What makes the file resumable:
 
 - `GameImpl.readObject` rebuilds the event sources, bookmarks and now the
-  rollback copies and the loop check; the game seq and the short-id registry
+  rollback copies, the loop check and (since XMage 1.4.64, which added it
+  as a transient field) the queue of triggered mana abilities; the game seq
+  and the short-id registry
   are serialized with the game (`ShortIdRegistry` is `Serializable`), so seqs
   and ids continue — a resumed board shows the same `p12`.
 - `HumanPlayer` and `ComputerPlayer` rebuild their transient scratch on read

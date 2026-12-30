@@ -12,14 +12,16 @@ tagged; no product code lives in the fork.
 ## What the branch is
 
 ```
-xmage_1.4.63V2                       upstream release tag, untouched (1.4.61V1 at first; 1.4.62V1 on 2026-10-05, this one on 2026-11-26: engine-refresh.md)
+xmage_1.4.64V1                       upstream release tag, untouched (1.4.61V1 at first; 1.4.62V1 on 2026-10-05, 1.4.63V2 on 2026-11-26, this one on 2026-12-30: engine-refresh.md)
  + Build: Java 21 release and H2 2.4
  + Engine: seeded games (a generator per game), short ids, the game-event and replay-feeder collectors
  + Engine: GameOptions.startingPlayer — a d20 roll-off or a random seat instead of the 103.2 prompt
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client, and a fast one (an answer, a cancel or an abort that lands before the wait is not slept through)
  + Engine: PlayerAction.TRIGGER_AUTO_ORDER_REST — a seat orders the rest of a trigger run itself (the feeder re-arms it on resume)
+ + Cards: Zinnia, Valley's Voice and Winter, Cynical Opportunist; a draw re-applies continuous effects (Aminatou, Veil Piercer was ours until 1.4.64 implemented her)
  + AI: separates piles evenly, takes the better pile, names a low number
+ + AI: Wheel of Misfortune's hint (0 keeps a good hand, a small number buys a new one), in place of upstream's 0-to-3 range
  + AI: a trigger's target options stay within the target limit, at most 30 simulated
  + Engine: Exile's permanent zone has one key in every process; a board saved under another process's key is re-keyed on read
  + AI: ComputerPlayer6.root (the search tree kept between thinks) is transient, so a saved game does not carry it (serialVersionUID kept)
@@ -28,6 +30,8 @@ xmage_1.4.63V2                       upstream release tag, untouched (1.4.61V1 a
  + AI: "choose a creature type" counts the tribe the outcome is about; the legend rule keeps the card over a token copy
  + AI: a counter (any bad effect) never targets its own spell; a copy keeps its target rather than take one
  + Engine: the mana a tap triggers (Kinnan, Mana Flare) is counted as available for an any-color source and for a source of several kinds
+ + AI: an activation that pays a card, a permanent or life carries the passivity penalty; the root scores the pass first; an X paid in life is bought, not rolled; a leaf is scored with the rest of the stack resolved
+ + Engine: lands pay after a delve, and the sources that just tap pay after a convoke or improvise
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -81,13 +85,14 @@ test in `Mage.Tests`:
 | **Ichor Elixir** (MOC) | upstream's since `xmage_1.4.62V1` (2026-10-04). Ours had the card raise the ignore count and asked the roller which planar result to *ignore*; upstream implemented it independently (`6c8260bb1a`) to raise the roll count and ask which single result to *keep*, always prompting, with `FracturedPowerstoneTest`. No resolution passed both tests, so the refresh dropped ours — card hunk, planar-ignore branch, `choosePlanarRollToIgnore`, `IchorElixirTest` — and kept the one unrelated hunk of that commit (the Aminatou draw fix below) as its own commit |
 | **Zinnia, Valley's Voice** (BLC) | offspring granted while casting: printed offspring's "when this creature enters" trigger is a sub-ability of the card and is gone once the card leaves the stack, so `OffspringAbility` grew a delayed-trigger path and `GainOffspringAbilityEffect` grants the keyword |
 | **Winter, Cynical Opportunist** (DSC) | Nethergoyf's "four or more card types among them" target shape, reused for the end-step ability |
-| **Aminatou, Veil Piercer** (DSC) | a zone change clears the abilities continuous effects granted to a card, so a drawn card reached the miracle watcher without its granted miracle; drawing now re-applies continuous effects before the drew-card event |
+| **Aminatou, Veil Piercer** (DSC) | upstream's since `xmage_1.4.64V1` (2026-12-30). Ours granted miracle to the enchantment cards in hand and, because a zone change clears the abilities continuous effects granted to a card, made a draw re-apply continuous effects before the drew-card event so the miracle watcher saw the grant. Upstream implemented her itself (`1713c0ed85`, "Miracle rework and new cards"): `GainMiracleAbilityAllEffect` grants to the hand alone, and miracle's draw is a replacement effect in place of the watcher, with its own `AminatouVeilPiercerTest` (17 tests, ours had four). The refresh dropped our card, our test and the "hand only" follow-up for upstream's. Two things of ours stay: the set line for Winter, which that commit also carried (now "Duskmourn Commander: Winter, Cynical Opportunist is in the set list"), and `PlayerImpl`'s re-apply after a draw, which upstream's miracle no longer reads (its own note: "no ApplyEffects after move to hand on draw") and whose comment still names the watcher. Upstream's `MiracleTest` and `AminatouVeilPiercerTest` pass with it in; whether anything still needs it is not proven either way, so retiring it is its own engine change with its own goldens run |
 | **Ashling, the Limitless** (ECC) | nothing of ours — upstream implemented her after our release tag; the backport dropped itself in the `xmage_1.4.62V1` refresh, which carries her (the `CreateTokenCopyTargetEffect` getter stays) |
 
-Zinnia, Winter and Aminatou are also on upstream-ready branches of our
-fork (`upstream/ichor-elixir` stays as a record of the convention we dropped) —
+Zinnia and Winter are also on upstream-ready branches of our
+fork (`upstream/ichor-elixir` and `upstream/aminatou-veil-piercer` stay as
+records of the two cards upstream then implemented its own way) —
 `upstream/zinnia-valleys-voice`,
-`upstream/winter-cynical-opportunist`, `upstream/aminatou-veil-piercer`,
+`upstream/winter-cynical-opportunist`,
 each one card and its test on top of `magefree/master`. Opening them is
 not planned (owner decision, 2026-09-20: no engine work for its own
 sake — the branches stay as a record, and each card is rebased on every
@@ -209,13 +214,21 @@ by command first); a randomised pick gets a range assertion, coin flips
 are set with `setFlipCoinResult` where the count is the point, and a
 library of uncastable cards keeps the CPU from playing what it draws.
 
-**Upstream.** The Wheel commit is upstream PR magefree/mage#16356 (issue
-#16355), and the fork carries the PR's commit itself (`pin/2026-09-22d`,
-replacing the first cut `130c644`, which is `pin/2026-09-22c`): the same
-patch id, so the refresh (`engine-refresh.md`) drops it as "patch
-contents already upstream" once a release includes the merge, where the
-first cut would have conflicted on both files. If the maintainers change
-it before merging, re-pick their version onto `fullpod` the same way.
+**Upstream.** The Wheel commit was upstream PR magefree/mage#16356 (issue
+#16355), carried as the PR's own commit (`pin/2026-09-22d`, replacing the
+first cut `130c644`, which is `pin/2026-09-22c`) so that a release which
+merged it would drop it from the fork by patch id. The maintainers closed
+the PR unmerged on 2026-11-25 for a simpler fix of their own
+(`e7b40119b2`, in `xmage_1.4.64V1`): a CPU's range is 0 to
+min(3, life − 1), a uniform draw. That stops the lethal pick, which was
+the report. It does not keep a good hand, and it wheels a library too
+thin to draw seven from. So the 1.4.64 refresh (`engine-refresh.md`) kept
+the hint in place of that line, as a fork commit under its own name
+("Wheel of Misfortune: the AI keeps a good hand with 0 and buys a new one
+with a small number"), and `WheelOfMisfortuneTest` holds both sets of
+tests: upstream's two and the hint's six. Dropping the commit for
+upstream's range is the owner's call: one commit fewer to rebase, for a
+CPU that names 1 to 3 three times in four whatever it holds.
 The piles and numbers commit is not upstream; branch
 `upstream/cpu-piles-and-numbers` holds it if the owner opens that one.
 
@@ -434,7 +447,10 @@ is the report's board: the main-phase window lists Simic Signet as a cast
 choice with no `not_playable`.
 
 **Upstream.** `magefree/mage` `master` and `xmage_1.4.63V2` carry both
-defects unchanged (read 2026-11-25), so a refresh keeps the commit. It is
+defects unchanged (read 2026-11-25), so a refresh keeps the commit.
+`xmage_1.4.64V1` still carries both (read 2026-12-30); it added a skip
+for a source that makes no mana to the same loop of `addManaVariation`
+(`7a67a2c429`), and the fork's hunk now sits behind that skip. It is
 Java 8 clean and would go as one PR with the test.
 
 ### The seat: looks and refused targets (2026-11-25)

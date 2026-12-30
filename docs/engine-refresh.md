@@ -219,6 +219,79 @@ the release unlocked (Blame Game, Multiverse Reforged, Revenant Recon,
 Wakanda Forever), which landed with their strategy lines and reviewed
 gameplans the next day (#96).
 
+**The 1.4.64V1 refresh (2026-12-30) was rebased and gated by hand too**, on the `ai`
+host, after stage one stopped on a conflict and its resolver's branch came
+back without a `resolution.md`. 319 upstream commits under 112 of ours,
+seven stops, each resolved inside its own commit:
+
+- *Aminatou, Veil Piercer* (card and test, both added on both sides).
+  Upstream implemented her (`1713c0ed85`, its miracle rework), so the
+  card and test are upstream's. What is left of our commit is the set
+  line for Winter, Cynical Opportunist, which it also carried, under a
+  name that says so.
+- *Aminatou: grant miracle in hand only.* Dropped, the one commit this
+  refresh drops: upstream's `GainMiracleAbilityAllEffect.apply` reads
+  `controller.getHand()` and nothing else.
+- *Snapshot resume* (`GameImpl`). Upstream put a second transient
+  collection beside the loop check, the queue of triggered mana abilities
+  (`4350db84e9`), declared `final`. A game read from a file has null
+  there, so it loses its `final` as the loop check did and `readObject`
+  rebuilds it.
+- *Wheel of Misfortune.* Not dropped, though it was carried to be: the
+  maintainers closed the PR for a simpler fix (`e7b40119b2`), and the
+  hint stays on top of it (`engine-fork.md` "XMage's CPU: piles and
+  numbers", "Upstream").
+- *A trigger's target options* (`SimulatedPlayer2`): our constant, in
+  upstream's reworked field block.
+- *The mana a tap triggers* (`ManaOptions.addManaVariation`): upstream's
+  new skip for a source that makes no mana (`7a67a2c429`), then ours.
+- *Lands pay after a delve* (`SpecialAction`): our `limitsManaAbilities`
+  beside `getManaOptions`, which upstream gave a player id (`c24f0f92cc`).
+
+One commit broke without a stop: `TriggerOptionsMemoryAITest` called
+`Target.getTargetOptions` without the controller id upstream now asks for
+(`f454bec5e4`). It is fixed in the commit that adds the test. Neither refresh workflow
+compiles `Mage.Tests`, nor does the fork's `seat.yml`, so a rebase with no
+stop there would have landed it broken.
+
+The resolver's branch differed from this one in two places, and was wrong
+in one. It dropped the Wheel commit for upstream's range, a change in what
+the CPU does that the fork had not decided. And it kept the new queue
+`final`: the first land tapped under a Mana Flare in a resumed game throws
+`NullPointerException` in `GameImpl.addTriggeredAbility`. The seat commit's
+new test, `SnapshotResumeTest#aResumedGameResolvesATriggeredManaAbility`,
+fails that way without the `readObject` line.
+
+The seat commit on top holds the parent version, the foreign snapshot
+re-recorded and that test. No prompt changed shape. Gates on
+`cfe6d709ea`, from a clean build into a Maven repo with no `org.mage` jar
+in it: the harness 147 run, none failed, the recorder skipped; the goldens
+29 passed, none changed (one replay of `wardens-remembered` in 52 rendered
+the question at seq 196 without its `source.id`, in a full run of the
+server tests; it did not happen again, on a loaded host or an idle one,
+and its cause is not proven — a three-hex log ref shared by two objects
+of one name resolves to neither, by design, and object ids are random in
+every run); and in `Mage.Tests` the fork's 28 classes,
+`AI/basic`, `cards/mana`, `commander` and upstream's own miracle,
+Aminatou and alternate-payment tests, 591 run in 131 classes, none failed,
+24 skipped by upstream. The seat module's third-party jars are the same
+37. Upstream's root pom now lists Google's Maven Central mirror ahead of
+JBoss; its one new dependency (`imageio-webp`) is the client's.
+
+Of the two image-build checks, one stopped the pin for an afternoon.
+`preprocess coverage --strict` against the oracle image's bulk of
+2026-12-28 read 32,500 of 32,894, 393 off Scryfall and **one missing:
+Turbulent Fields**, which upstream listed from a preview (`2a31c60826`) in
+Nauctis: The Sunken Realm Commander, a set due 2027-02-05. Scryfall listed
+the set with four cards that day and not this one. That is the direction
+the check exists for, an engine ahead of the card data, but for a card
+nobody can own; the owner decided the same day that the check waits for a
+name only a set not yet out implements and names it on every run
+(`derived-data.md` "Coverage"). With that the same run reads one waiting
+and none missing, and the pin landed.
+`precon_sync --check` was clean (164), and a sync would add one deck the
+release unlocks, Tricky Terrain.
+
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and
 `deploy-dev.yml` plays the real smoke against the box). `main` never
