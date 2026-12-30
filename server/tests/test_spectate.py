@@ -116,6 +116,7 @@ def test_every_viewer_shares_one_walk_of_the_index(app_env, monkeypatch):
     lists are the same for every viewer, so one walk answers them all for
     `SPECTATE_TTL_S`, and a write to the index (a game starts, ends or
     changes visibility) is a fresh walk."""
+    from fullpod_server import ops
     from fullpod_server.routes import spectate as spectate_routes
 
     walks = {"n": 0}
@@ -128,6 +129,12 @@ def test_every_viewer_shares_one_walk_of_the_index(app_env, monkeypatch):
     monkeypatch.setattr(spectate_routes, "spectate_lists", counting)
     # A slow runner must not outlive the TTL mid-test; expiry isn't what this tests.
     monkeypatch.setattr(spectate_routes, "SPECTATE_TTL_S", 3600.0)
+    # The ops loop's backup would upload pub1 and mark its row stored, a write
+    # to the index and so a walk of its own. It runs on the loop's first tick,
+    # after the digest: before FULLPOD_DIGEST_HOUR (08:00 UTC) no digest is
+    # due and the backup is over before pub1 exists; later in the day the
+    # digest holds it back until pub1 is there. Keep it out.
+    monkeypatch.setattr(ops, "BACKUP_INTERVAL_S", float("inf"))
     games = app_env
     with TestClient(make_app()) as c:
         alice = sign_in(c, "alice@example.com")
