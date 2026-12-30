@@ -289,8 +289,9 @@ nobody can own; the owner decided the same day that the check waits for a
 name only a set not yet out implements and names it on every run
 (`derived-data.md` "Coverage"). With that the same run reads one waiting
 and none missing, and the pin landed.
-`precon_sync --check` was clean (164), and a sync would add one deck the
-release unlocks, Tricky Terrain.
+`precon_sync --check` was clean (164), and a sync adds one deck the
+release unlocks, Tricky Terrain (added the same day, with its reviewed
+gameplan).
 
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and

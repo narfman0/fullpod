@@ -1,0 +1,11 @@
+{
+ "precon_id": "tricky-terrain",
+ "deck_name": "Tricky Terrain",
+ "commanders": [
+  "Omo, Queen of Vesuva"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 4,
+ "gameplan_hash": "602b2c63b3937d45",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

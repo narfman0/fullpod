@@ -253,8 +253,9 @@ Each precon has a reviewed gameplan beside it in
 `server/data/precon-gameplans` (`ai-opponents.md` "Gameplans").
 
 The registry is every published Commander precon whose cards the engine
-has: 164 of MTGJSON's 178 (2026-11-27, engine pin `bd5a1b3`, XMage
-1.4.63 — which added Blame Game, Revenant Recon, Multiverse Reforged and
+has: 165 of MTGJSON's 178 (2026-12-30, engine pin `cfe6d70`, XMage
+1.4.64 — which added Tricky Terrain; 1.4.63 on 2026-11-27 had added
+Blame Game, Revenant Recon, Multiverse Reforged and
 Wakanda Forever, #96; 1.4.62 on 2026-10-05 had added the five March of
 the Machine Commander decks, the five Foundations Commander decks, five
 SOC decks, Turtle Power! and Hatsune Miku). `python -m
@@ -273,10 +274,10 @@ engine's way (folded; split cards `A // B`, other multi-face cards by
 their front face). A list lands only when it is 100 cards, has a commander, and
 every card is in the index and implemented by the engine; the rest are
 printed as held back and arrive on their own once a later engine pin
-covers their cards (today: the four Doctor Who decks on shelved or
-unfinished cards; Exit from Exile, Blame Game, Revenant Recon, Tricky
-Terrain and Multiverse Reforged, one to six cards each; and the four
-Marvel decks, 11–18 cards each). Pin
+covers their cards (today, 13: the four Doctor Who decks on shelved or
+unfinished cards; Exit from Exile and Odds and Ends, one and two cards;
+three Marvel decks, four to ten cards each; and the four Star Trek
+decks, five to 24 cards each). Pin
 `6273b0a` (2026-09-19) unlocked the four decks whose commander was the
 only gap — Family Matters, Death Toll, Miracle Worker and Dance of the
 Elements (`engine-fork.md` "What could go upstream").
@@ -296,7 +297,8 @@ engine list: run it on an engine pin bump, then the sync to pick up what
 the pin unlocked. Re-runs keep a file's slug (found by name — game
 specs, table seats and goldens name precons by it) and its `strategy`,
 the one-line plan the pilot and the lobby show, written once when the
-deck arrives (the 17 that 1.4.62 added and the four that 1.4.63 added
+deck arrives (the 17 that 1.4.62 added, the four that 1.4.63 added and
+the one that 1.4.64 added
 were written from each deck's reviewed gameplan).
 **Precons are as printed** (owner decision, 2026-09-17): the sync doesn't
 errata them, so three carry what the box did — Mystic Intellect's
