@@ -37,6 +37,7 @@ import argparse
 import json
 import sys
 import time
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from fullpod_server import scryfall
@@ -44,7 +45,7 @@ from fullpod_server.card_data import CARDS_BULK, DB_PATH, FLAVOR_NAMES_JSON, SCH
 from fullpod_server.paths import mage_root
 from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, token_prints_from_bulk
 from fullpod_server.xmage_cards import CACHE as XMAGE_CARDS_CACHE
-from fullpod_server.xmage_cards import implemented_cards, off_scryfall_cards
+from fullpod_server.xmage_cards import implemented_cards, off_scryfall_cards, unreleased_cards
 
 
 def _iso(ts: float) -> str:
@@ -291,7 +292,7 @@ def token_art(output: Path = TOKEN_ART_JSON, *, bulk: Path = CARDS_BULK, force: 
 # names that resolve nowhere, and import, validate and the board would each
 # find out separately, at runtime, in front of a player. Checked once, here,
 # where both artifacts exist: the image build fails and names the cards.
-COVERAGE_GENERATOR = "coverage v1"
+COVERAGE_GENERATOR = "coverage v2"
 # How many missing names to print before summarising; a whole missing set is
 # hundreds of lines and the first few already say which set it is.
 COVERAGE_NAMES_SHOWN = 40
@@ -308,10 +309,13 @@ def coverage(
     db: Path = DB_PATH,
     flavor: Path = FLAVOR_NAMES_JSON,
     strict: bool = False,
+    today: date | None = None,
 ) -> int:
     """Every name the engine implements resolves in the card index, except the
     ones from sets Scryfall's bulk doesn't carry the same way — XMage's own
-    unofficial sets and the Arena-only ones (`xmage_cards.off_scryfall_cards`).
+    unofficial sets and the Arena-only ones (`xmage_cards.off_scryfall_cards`)
+    — and the ones only a set that is not out on `today` implements, which are
+    named on every run until they resolve (`xmage_cards.unreleased_cards`).
     The counts land in the engine list's manifest, so `/api/status.version.data`
     and the Admin Health heading show the two artifacts moving together.
     `strict` makes an unclassifiable run (no engine sources, so no way to tell
@@ -323,21 +327,36 @@ def coverage(
     index = CardIndex(db_path=db, flavor_names=flavor)
     unresolved = [n for n in names if index.get(n) is None]
     off = off_scryfall_cards()
-    if off is None:
+    # The day of the check, never the snapshot's date: a stale snapshot must
+    # not excuse a set that has come out since, which is the gap this is for.
+    early = unreleased_cards(today or datetime.now(UTC).date())
+    if off is None or early is None:
         print(
             f"coverage: no engine sources at {mage_root()} — cannot tell XMage's own sets from a real gap",
             file=sys.stderr,
         )
         if strict:
             return 1
-        off = frozenset()
-    missing = [n for n in unresolved if fold_name(n) not in off]
+        off, early = frozenset(), {}
+    waiting = [n for n in unresolved if fold_name(n) not in off and fold_name(n) in early]
+    missing = [n for n in unresolved if fold_name(n) not in off and fold_name(n) not in early]
     resolved = len(names) - len(unresolved)
-    _stamp_coverage(cards, implemented=len(names), resolved=resolved, off_scryfall=len(unresolved) - len(missing))
+    _stamp_coverage(
+        cards,
+        implemented=len(names),
+        resolved=resolved,
+        off_scryfall=len(unresolved) - len(missing) - len(waiting),
+        unreleased=len(waiting),
+    )
     print(
         f"coverage: {resolved}/{len(names)} implemented cards resolve in the card index"
-        f" ({len(unresolved) - len(missing)} in XMage's own or Arena-only sets, {len(missing)} missing)"
+        f" ({len(unresolved) - len(missing) - len(waiting)} in XMage's own or Arena-only sets,"
+        f" {len(waiting)} in sets not yet released, {len(missing)} missing)"
     )
+    if waiting:
+        shown = ", ".join(f"{n} ({early[fold_name(n)]})" for n in sorted(waiting)[:COVERAGE_NAMES_SHOWN])
+        more = f" … and {len(waiting) - COVERAGE_NAMES_SHOWN} more" if len(waiting) > COVERAGE_NAMES_SHOWN else ""
+        print(f"coverage: not in the card index yet, and only in a set that is not out: {shown}{more}")
     if not missing:
         return 0
     print(
@@ -352,7 +371,7 @@ def coverage(
     return 1
 
 
-def _stamp_coverage(cards: Path, *, implemented: int, resolved: int, off_scryfall: int) -> None:
+def _stamp_coverage(cards: Path, *, implemented: int, resolved: int, off_scryfall: int, unreleased: int) -> None:
     """Into the engine card list's own manifest, beside its `rows`: the check
     is about that list, and `provenance()` already reads the file."""
     meta = cards.with_suffix(".meta.json")
@@ -364,6 +383,7 @@ def _stamp_coverage(cards: Path, *, implemented: int, resolved: int, off_scryfal
         "implemented": implemented,
         "resolved": resolved,
         "off_scryfall": off_scryfall,
+        "unreleased": unreleased,
         "checked_at": _iso(time.time()),
         "generator": COVERAGE_GENERATOR,
     }

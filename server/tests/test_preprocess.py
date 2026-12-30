@@ -10,6 +10,7 @@ from the deployed card list, and a deployed box refused decks containing them.
 import json
 import re
 import subprocess
+from datetime import date
 
 import pytest
 
@@ -414,6 +415,100 @@ def test_coverage_fails_and_names_a_card_the_card_index_has_never_heard_of(tmp_p
     assert preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True) == 1
     err = capsys.readouterr().err
     assert "Unreleased Wonder" in err and "Boba Fett" not in err
+
+
+# A set XMage lists from previews, months before it is out: its one new card is
+# on no Scryfall snapshot yet, and its reprint is (xmage_1.4.64V1: Turbulent
+# Fields and Crucible of Worlds in a Commander set due five weeks later).
+PREVIEW_SET = """package mage.sets;
+    public final class PreviewSet extends ExpansionSet {
+        private PreviewSet() {
+            super("Sunken Realm Commander", "NAC", ExpansionSet.buildDate(2027, 2, 5), SetType.SUPPLEMENTAL);
+            cards.add(new SetCardInfo("Turbulent Fields", 56, Rarity.RARE, mage.cards.t.TurbulentFields.class));
+            cards.add(new SetCardInfo("Sol Ring", 345, Rarity.UNCOMMON, mage.cards.s.SolRing.class));
+        }
+    }
+    """
+
+
+def test_unreleased_cards_are_the_ones_only_a_set_not_yet_out_implements(tmp_path, monkeypatch):
+    from fullpod_server.xmage_cards import off_scryfall_cards, unreleased_cards
+
+    sets = {**COVERAGE_SETS, "PreviewSet.java": PREVIEW_SET}
+    # An Arena set lists the new card too: no real, released set has it, so it still waits.
+    sets["ArenaSet.java"] = sets["ArenaSet.java"].replace(
+        'cards.add(new SetCardInfo("Sol Ring", 2,',
+        'cards.add(new SetCardInfo("Turbulent Fields", 3, Rarity.RARE, mage.cards.t.TurbulentFields.class));\n'
+        '            cards.add(new SetCardInfo("Sol Ring", 2,',
+    )
+    _coverage_tree(tmp_path, listed=[], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    # Sol Ring is in a released set too, so it is never excused.
+    assert unreleased_cards(date(2026, 12, 30)) == {"Turbulent Fields": "NAC, 2027-02-05"}
+    assert unreleased_cards(date(2027, 2, 4)) == {"Turbulent Fields": "NAC, 2027-02-05"}
+    # From the day the set is out, nothing of it is excused.
+    assert unreleased_cards(date(2027, 2, 5)) == {}
+    # What is off Scryfall for good is unchanged by a set that is merely early.
+    assert off_scryfall_cards() == frozenset({"Boba Fett", "Tin Street Cadet"})
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path / "nothing"))
+    assert unreleased_cards(date(2026, 12, 30)) is None
+
+
+def test_a_set_whose_date_cannot_be_read_is_out(tmp_path, monkeypatch):
+    """No date, no excuse: a constructor this cannot parse must not turn the
+    set's cards into ones nobody checks."""
+    from fullpod_server.xmage_cards import unreleased_cards
+
+    sets = {**COVERAGE_SETS, "PreviewSet.java": PREVIEW_SET.replace("ExpansionSet.buildDate(2027, 2, 5)", "SOME_DATE")}
+    _coverage_tree(tmp_path, listed=[], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert unreleased_cards(date(2026, 12, 30)) == {}
+
+
+def test_coverage_waits_for_a_card_only_a_set_not_yet_out_implements(tmp_path, monkeypatch, capsys):
+    """The 1.4.64 refresh (2026-12-30) could not land for one card: upstream
+    listed Turbulent Fields from a preview of a set due 2027-02-05, and
+    Scryfall did not carry it yet. A card nobody can own is not the gap this
+    check is for, so it is named and waited for (owner decision, 2026-12-30)."""
+    sets = {**COVERAGE_SETS, "PreviewSet.java": PREVIEW_SET}
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring", "Turbulent Fields", "Boba Fett"], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert (
+        preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True, today=date(2026, 12, 30)) == 0
+    )
+    out = capsys.readouterr().out
+    assert "1 in sets not yet released, 0 missing" in out
+    assert "Turbulent Fields (NAC, 2027-02-05)" in out  # named, so it is seen every build until it resolves
+    cov = json.loads((tmp_path / "xmage-cards.meta.json").read_text())["coverage"]
+    assert (cov["resolved"], cov["off_scryfall"], cov["unreleased"]) == (1, 1, 1)
+
+
+def test_coverage_fails_for_that_card_once_its_set_is_out(tmp_path, monkeypatch, capsys):
+    """The clock is the day of the check, not the snapshot's date: a stale
+    snapshot must not excuse a set that has since come out, which is the gap
+    the check exists for."""
+    sets = {**COVERAGE_SETS, "PreviewSet.java": PREVIEW_SET}
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring", "Turbulent Fields", "Boba Fett"], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True, today=date(2027, 2, 5)) == 1
+    assert "Turbulent Fields" in capsys.readouterr().err
+
+
+def test_coverage_never_waits_for_a_card_a_released_set_implements(tmp_path, monkeypatch, capsys):
+    """A reprint in an early set is still a card people own today."""
+    sets = {**COVERAGE_SETS, "PreviewSet.java": PREVIEW_SET.replace("Sol Ring", "Mana Vault")}
+    sets["RealSet.java"] = sets["RealSet.java"].replace(
+        'cards.add(new SetCardInfo("Sol Ring", 1,',
+        'cards.add(new SetCardInfo("Mana Vault", 3, Rarity.RARE, mage.cards.m.ManaVault.class));\n'
+        '            cards.add(new SetCardInfo("Sol Ring", 1,',
+    )
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring", "Mana Vault", "Turbulent Fields"], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert (
+        preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True, today=date(2026, 12, 30)) == 1
+    )
+    err = capsys.readouterr().err
+    assert "Mana Vault" in err and "Turbulent Fields" not in err
 
 
 def test_coverage_without_engine_sources_cannot_classify_and_strict_says_so(tmp_path, monkeypatch):

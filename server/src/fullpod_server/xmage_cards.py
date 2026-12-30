@@ -10,6 +10,7 @@ in Mage.Sets) and cached; rebuilt when the sources are newer than the cache.
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 
 from fullpod_server.card_data import fold_name
@@ -45,6 +46,8 @@ OFF_SCRYFALL_SET_TYPES = frozenset({"CUSTOM_SET", "MAGIC_ARENA"})
 OFF_SCRYFALL_SET_CODES = frozenset({"MBC"})
 # The set code, the constructor's second string argument.
 _SET_CODE = re.compile(r'super\(\s*"[^"]*"\s*,\s*"([^"]+)"')
+# The set's release date, the constructor's third argument.
+_SET_DATE = re.compile(r"ExpansionSet\.buildDate\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)")
 
 
 def _sets_dir() -> Path:
@@ -74,6 +77,11 @@ def _live(java: str) -> str:
     return "\n".join(line for line in _BLOCK_COMMENT.sub("", java).splitlines() if not _LINE_COMMENT.match(line))
 
 
+def _off_scryfall_set(live: str) -> bool:
+    m, code = _SET_TYPE.search(live), _SET_CODE.search(live)
+    return bool((m and m.group(1) in OFF_SCRYFALL_SET_TYPES) or (code and code.group(1) in OFF_SCRYFALL_SET_CODES))
+
+
 def off_scryfall_cards() -> frozenset[str] | None:
     """Folded names the engine implements *only* in sets Scryfall's bulk
     doesn't carry the same way (`OFF_SCRYFALL_SET_TYPES`), or None when the
@@ -86,11 +94,39 @@ def off_scryfall_cards() -> frozenset[str] | None:
     on: set[str] = set()
     for path in sets_dir.glob("*.java"):
         java = path.read_text(errors="replace")
-        live = _live(java)
-        m, code = _SET_TYPE.search(live), _SET_CODE.search(live)
-        excused = (m and m.group(1) in OFF_SCRYFALL_SET_TYPES) or (code and code.group(1) in OFF_SCRYFALL_SET_CODES)
-        (off if excused else on).update(set_cards(java))
+        (off if _off_scryfall_set(_live(java)) else on).update(set_cards(java))
     return frozenset(fold_name(n) for n in off - on)
+
+
+def unreleased_cards(today: date) -> dict[str, str] | None:
+    """Folded names the engine implements in a real set that is not out on
+    `today` and in no real set that is, each with that set's code and date
+    ("NAC, 2027-02-05"); None when the engine sources aren't present. XMage
+    lists cards from previews, sometimes before Scryfall carries them, and a
+    card nobody can own yet resolving nowhere is not a gap (`preprocess.py
+    coverage`). A reprint is in a released set, so it is not in here; a set
+    whose date this cannot read counts as out."""
+    sets_dir = _sets_dir()
+    if not sets_dir.is_dir():
+        return None
+    early: dict[str, str] = {}
+    out: set[str] = set()
+    for path in sorted(sets_dir.glob("*.java")):
+        java = path.read_text(errors="replace")
+        live = _live(java)
+        if _off_scryfall_set(live):
+            continue
+        when, code = _SET_DATE.search(live), _SET_CODE.search(live)
+        try:
+            released = date(*(int(g) for g in when.groups())) if when else None
+        except ValueError:
+            released = None
+        if released is None or released <= today:
+            out.update(set_cards(java))
+            continue
+        for name in set_cards(java):
+            early.setdefault(name, f"{code.group(1) if code else path.stem}, {released.isoformat()}")
+    return {fold_name(n): where for n, where in early.items() if n not in out}
 
 
 def _read_cache(cache: Path, *, require_header: bool = False) -> frozenset[str] | None:

@@ -185,8 +185,32 @@ only in Alchemy and in Mystery Booster Commander Edition — a paper
 gained one set code for that (`xmage_cards.OFF_SCRYFALL_SET_CODES`), for
 a set the two upstreams disagree is paper.
 
+The 1.4.64 refresh (2026-12-30) could not land for one card. Upstream listed
+Turbulent Fields from a preview of a Commander set due 2027-02-05, and
+Scryfall did not carry it yet: an engine ahead of the card data, but for a
+card nobody can own. Since then (owner decision, 2026-12-30) a name that only
+a set not yet out implements is waited for, not failed
+(`xmage_cards.unreleased_cards`): the check prints it with its set and date on
+every run and counts it apart, as `unreleased`. The rule is narrow on purpose:
+
+- The clock is the day of the check, never the snapshot's date. A stale
+  snapshot does not excuse a set that has come out since, which is the gap
+  the check exists for.
+- A name a released set also implements is never waited for; a reprint in an
+  early set is a card people own today.
+- A set whose date cannot be read counts as out.
+
+A deck that names such a card is refused at import as an unknown name, like
+any misspelling, and the deck generator draws its pool from the card index,
+so it never offers one. Known limit: a name the two upstreams spell differently is
+not caught while its set is unreleased; the first build that runs the check
+on or after the release date fails on it instead, whatever that build was
+for. The cure is the
+one above (`fold_name`, or the allowlist), a few weeks later than it could
+have been.
+
 The counts ride on the engine card list's own manifest (`coverage`:
-implemented, resolved, off_scryfall, checked_at), so `/api/status.version.data`
+implemented, resolved, off_scryfall, unreleased, checked_at), so `/api/status.version.data`
 carries them and the Admin Health "Now" heading shows `cards 31,672/32,059`
 next to the commit, the engine pin and the card data's snapshot date — the pin
 and the snapshot moving together, on one line.

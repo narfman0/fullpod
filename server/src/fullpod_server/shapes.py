@@ -362,6 +362,10 @@ class CardCoverage(TypedDict):
     # Implemented in XMage's own unofficial sets or Arena-only ones, which
     # Scryfall's bulk doesn't carry the same way — expected, not a gap.
     off_scryfall: int
+    # Implemented only in a set that was not out on the day of the check and
+    # not in the card data yet: waited for, not a gap. Absent on a manifest
+    # stamped before the check knew the difference.
+    unreleased: NotRequired[int]
     checked_at: str
     generator: str
 

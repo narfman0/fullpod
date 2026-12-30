@@ -2372,6 +2372,8 @@ export interface components {
             off_scryfall: number;
             /** Resolved */
             resolved: number;
+            /** Unreleased */
+            unreleased?: number;
         };
         /** CardSearch */
         CardSearch: {

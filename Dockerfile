@@ -128,7 +128,8 @@ RUN --mount=type=bind,from=oracle,source=/oracle,target=/oracle \
 # data move independently, so an engine that implements a set this snapshot
 # predates would otherwise reach a player as names that resolve nowhere. The
 # engine sources come back for it — classifying XMage's own unofficial and
-# Arena-only sets needs them, and --strict refuses to pass without them. The
+# Arena-only sets needs them, and --strict refuses to pass without them. A
+# card only a set not yet out implements is named and waited for. The
 # counts go into the engine list's manifest and out on /api/status.
 RUN --mount=type=bind,from=engine,source=/opt/fullpod/engine/mage,target=/mnt/mage \
     FULLPOD_HOME=/tmp/seedhome FULLPOD_MAGE_ROOT=/mnt/mage \

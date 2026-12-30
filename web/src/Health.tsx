@@ -21,12 +21,14 @@ function cardDataAge(cards: { source_modified: string | null; built_at: string |
 /** How far the engine card list and the card index are apart: cards XMage
  *  implements that the index can resolve, of all it implements. The image
  *  build fails on any miss outside XMage's own unofficial and Arena-only sets
- *  (`preprocess.py coverage`), so this is the pair moving together — next to
- *  the pin and the snapshot date that produced it (docs/derived-data.md). */
+ *  and sets that are not out yet (`preprocess.py coverage`), so this is the
+ *  pair moving together — next to the pin and the snapshot date that produced
+ *  it (docs/derived-data.md). */
 function coverageTitle(c: CardCoverage): string {
   return (
     `${c.resolved.toLocaleString()} of the ${c.implemented.toLocaleString()} cards the engine implements resolve in the card index; ` +
     `${c.off_scryfall.toLocaleString()} more are in XMage's own or Arena-only sets, which Scryfall's bulk doesn't carry. ` +
+    (c.unreleased ? `${c.unreleased.toLocaleString()} more wait for a set that is not out yet. ` : "") +
     `Checked ${c.checked_at.slice(0, 10)}.`
   );
 }
