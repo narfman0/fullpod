@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-30 — 8452c4d2
+
+This update adds a new precon and upgrades to a newer version of the game engine, bringing more cards into play.
+
+**Changes**
+- 62 more cards are now playable thanks to an upgrade to XMage 1.4.64
+- New precon available: Tricky Terrain, led by Omo, Queen of Vesuva (now 165 total precons)
+
 ## 2026-12-22 — 491f677d
 
 This update focuses on security, game fairness, and information privacy—sign-in is now safer, hidden information stays hidden, and game state handling is more robust.
