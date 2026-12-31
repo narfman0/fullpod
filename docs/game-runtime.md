@@ -409,8 +409,14 @@ option **greyed with a lock** rather than hidden.
   3 of 10 times — another seat acted"); the client shows "Repeating… · Stop"
   between them. Every other reader gets both lines with the count only
   ("Repeating a loop ×10", no `steps`; `games.public_repeat`, #126), as the
-  banner and `loop.repeatable` are not sent to them at all. A take-back, an undo or arming a hold over other seats'
-  turns breaks the run the round is read from (`LoopWatch.forget`).
+  banner and `loop.repeatable` are not sent to them at all. A take-back, a refused undo or arming a hold over other seats'
+  turns breaks the run the round is read from (`LoopWatch.forget`). An
+  undo that goes through takes the seat's counts with it as well
+  (`LoopWatch.rewound`, #138): what the seat did since the point it rewound
+  to never happened, and a rollback to the start of the turn comes back to
+  the same turn number, so the per-turn reset would not clear them — the
+  fourth replay of one land play across undos read as a loop (report
+  0480136cda).
   **The CPUs wait through a repeat as through a hold** (2026-11-27, #97,
   report e7b56107d8: "it pauses to let my opponents respond to every one").
   Every activation of a loop goes on the stack and the engine gives each CPU

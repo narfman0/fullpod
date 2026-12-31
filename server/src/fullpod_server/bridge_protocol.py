@@ -990,8 +990,21 @@ class LoopWatch:
         question — took its mana back, undid the turn, armed a hold over
         other seats' turns: the answers before it and the ones after are not
         one run, so no iteration is read across it. The counts stay; the
-        banner is not about order."""
+        banner is not about order. An undo that went through is not this
+        but `rewound`."""
         self._steps.pop(seat, None)
+
+    def rewound(self, seat: str) -> None:
+        """The seat's undo went through: the game is back at the start of
+        the turn (or an earlier one), so what the seat was counted doing
+        since then did not happen. Its counts, its banners and its offered
+        rounds go with the run, or replaying one land play across three
+        undos reads as the fourth repeat of a loop (report 0480136cda: the
+        turn number is the same after a rollback to its start, so `saw`
+        never reset them). Other seats' counts are already gone: the
+        rollback came after their answers."""
+        for kept in (self._counts, self._fired, self._steps, self._offered, self._told):
+            kept.pop(seat, None)
 
     def offer(self, seat: str) -> tuple[LoopStep, ...] | None:
         """The seat's round the first time it is there to be offered this

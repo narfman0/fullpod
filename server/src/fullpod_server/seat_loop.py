@@ -606,8 +606,12 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 result = await game.next_decision(h)
                 continue
             rb = await game.client.call("rollback", {"game_id": game.game_dir.name, "seat": h.seat, "turns": turns})  # type: ignore[attr-defined]
-            game.loop_watch.forget(h.seat)
-            if not rb.get("success"):
+            if rb.get("success"):
+                # What the seat did since the point it rewound to never
+                # happened: a replay of it is not a repeat (#138).
+                game.loop_watch.rewound(h.seat)
+            else:
+                game.loop_watch.forget(h.seat)
                 await game.stream.append(
                     "engine.message",
                     {"text": f"Undo not possible: {rb.get('error') or 'the engine declined'}"},

@@ -436,3 +436,75 @@ async def test_a_hold_over_other_seats_turns_still_ends_the_run(tmp_path):
     finally:
         seat.cancel()
         await asyncio.gather(seat, return_exceptions=True)
+
+
+# --- An undo rewinds the count (#138) ---
+
+
+class _LandTurn:
+    """A seat host at the start of turn 17 with Evolving Wilds in hand: every
+    question is the same main-phase menu, every answer is taken, and an undo
+    to the start of the turn goes through — so the menu after a rollback is
+    the one before the land was played, as it is live (report 0480136cda)."""
+
+    def __init__(self):
+        self.calls: list[str] = []
+
+    async def call(self, method: str, args: dict, timeout: float | None = None) -> dict:
+        self.calls.append(method)
+        if method == "next_decision":
+            return {
+                "ok": True,
+                "action_pending": True,
+                "action_type": "GAME_SELECT",
+                "response_type": "select",
+                "context": "T17 Precombat Main (You-1) YOUR_MAIN",
+                "message": KIKI,
+                "choices": [{"index": 0, "id": "w1", "name": "Evolving Wilds", "action": "play"}],
+            }
+        assert method in ("choose_action", "rollback"), method
+        return {"success": True}
+
+
+async def _play_the_turn(tmp_path, answers: list[str]):
+    """Answer the seat's questions with `answers` through `human_loop`; the
+    stream once the last is in."""
+    game, stream = _game(tmp_path)
+    game.client = table = _LandTurn()
+    seat = asyncio.create_task(human_loop(game, game.human_seats[0]))
+    try:
+        for choice in answers:
+            rid = await _asked(game)
+            game.router.answer(rid, choice, seat=HUMAN_SEAT)
+            while rid in game.router.pending_for(HUMAN_SEAT):
+                await asyncio.sleep(0)
+        await _asked(game)
+    finally:
+        seat.cancel()
+        await asyncio.gather(seat, return_exceptions=True)
+    return stream, table
+
+
+def _loops(stream) -> list:
+    return [e.data for e in stream.snapshot(0) if e.type == "loop.detected"]
+
+
+async def test_a_land_replayed_across_undos_is_not_a_loop(tmp_path):
+    """Play the land, undo to the start of the turn, five times over: only
+    the last play is still in the game, so nothing has repeated."""
+    stream, table = await _play_the_turn(tmp_path, ["0", "__undo__:0"] * 4 + ["0"])
+    assert table.calls.count("rollback") == 4 and table.calls.count("choose_action") == 5
+    assert _loops(stream) == []
+    assert not any(e.data.get("loop") for e in stream.snapshot(0) if e.type == "engine.message")
+
+
+async def test_without_the_undo_the_fourth_play_still_fires(tmp_path):
+    stream, _ = await _play_the_turn(tmp_path, ["0"] * 4)
+    assert _loops(stream) == [{"key_label": "Evolving Wilds", "repeats": 4}]
+
+
+async def test_a_real_loop_after_an_undo_still_fires(tmp_path):
+    """The undo throws away what came before it, not what comes after: four
+    plays with nothing between, once the turn is rewound, are four."""
+    stream, _ = await _play_the_turn(tmp_path, ["0", "0", "__undo__:0"] + ["0"] * 4)
+    assert _loops(stream) == [{"key_label": "Evolving Wilds", "repeats": 4}]
