@@ -1001,8 +1001,8 @@ class LoopWatch:
         rounds go with the run, or replaying one land play across three
         undos reads as the fourth repeat of a loop (report 0480136cda: the
         turn number is the same after a rollback to its start, so `saw`
-        never reset them). Other seats' counts are already gone: the
-        rollback came after their answers."""
+        never reset them). Other seats keep theirs: the seat's next answer
+        clears them anyway (`answered`)."""
         for kept in (self._counts, self._fired, self._steps, self._offered, self._told):
             kept.pop(seat, None)
 
