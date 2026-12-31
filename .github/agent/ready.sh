@@ -39,7 +39,12 @@ if ! git merge-base --is-ancestor "$MAIN" HEAD; then
     exit 1
   }
 fi
-"${check[@]}" >"$L/land-check.log" 2>&1 || {
+# The checks run without this script's own settings: READY_LOGS names a
+# directory the contained checks cannot write, and the suite runs this
+# script itself (test_workflows.py), which with the variable inherited wrote
+# its logs there and failed: the first approved fix, #138, did not land for
+# that one test (2026-12-31).
+env -u READY_LOGS -u READY_MAIN "${check[@]}" >"$L/land-check.log" 2>&1 || {
   echo "::error::make check fails on the fix on today's main (land-check.log)" | tee "$L/land.log"
   tail -40 "$L/land-check.log"
   exit 1

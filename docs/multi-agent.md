@@ -481,6 +481,13 @@ the list of stubs is Claude Code's and can grow with the pinned action;
 one that breaks a check without being empty and untracked at the root
 would need its own rule.
 
+**What the recheck's checks inherit.** `ready.sh` runs the checks without
+its own `READY_LOGS` and `READY_MAIN`. The suite runs `ready.sh` itself,
+and with `READY_LOGS` inherited that test wrote its logs to the recheck
+job's own directory, which the contained checks cannot write. The first
+fix a reviewer approved (#138, 2026-12-31) passed the gate and failed the
+recheck on that one test.
+
 **Cost.** Both agents run on the owner's Claude subscription
 (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), so a run costs
 subscription usage, not API spend; an engine run is the long one (the

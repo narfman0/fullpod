@@ -3075,6 +3075,35 @@ def test_recheck_writes_its_logs_where_the_checks_cannot_put_a_link(tmp_path):
     assert "L=$RUNNER_TEMP/recheck" in _step(_agent_steps("recheck"), "Keep the scripts")["run"]
 
 
+@needs_git
+def test_the_rechecked_code_does_not_inherit_where_recheck_logs(tmp_path):
+    """ready.sh ran the checks with its own READY_LOGS in their environment.
+    The suite runs ready.sh itself, so inside the recheck job's contained
+    `make check` that test wrote its logs to the job's directory, which is
+    read-only there, and failed: the first fix a reviewer approved (#138,
+    2026-12-31) did not land for it. The checks get neither setting."""
+    r = _Repos(tmp_path)
+    r.commit(
+        r.work,
+        "Makefile",
+        'check:\n\t@if [ -n "$$READY_LOGS$$READY_MAIN" ]; then echo "inherited: $$READY_LOGS $$READY_MAIN"; exit 1; fi\n',
+        "The fix\n\nCloses #7",
+    )
+    head = r.bundle()
+    recheck = tmp_path / "recheck"
+    r.git(tmp_path, "clone", "-q", str(r.origin), str(recheck))
+    logs = tmp_path / "logs"
+    done = subprocess.run(
+        ["bash", str(AGENT_DIR / "ready.sh"), "7", str(r.bundles), head],
+        cwd=recheck,
+        capture_output=True,
+        text=True,
+        env={**r.env, "READY_LOGS": str(logs), "READY_MAIN": "refs/remotes/origin/main"},
+    )
+    assert done.returncode == 0, done.stderr + done.stdout + (logs / "land-check.log").read_text()
+    assert (logs / "land-check.log").is_file() and not (logs / "land.log").exists()
+
+
 def test_flyctl_is_a_version_not_whatever_was_published_last():
     """setup-flyctl installs "latest" unless told otherwise, and the binary
     runs with the Fly token (#133)."""
