@@ -31,6 +31,25 @@ step() {
   if "$@" >>"$LOG" 2>&1; then say "ok: $name"; else say "FAILED: $name"; fail=1; fi
 }
 
+# The fixer's sandbox leaves empty files at the root of the tree it worked
+# in: with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB (the Fix step) Claude Code makes
+# `package.json`, `bunfig.toml`, `.npmrc`, `.yarnrc*`, `.gitmodules`, the
+# lockfiles and `.env*` there as stubs when its session starts, and they
+# outlive it. Vite's config load parses every package.json above `web/`, so
+# `make check` failed on the empty one whatever the fix was (the first three
+# runs, 2026-12-31). An empty file git does not track is no part of the
+# commits judged here and is not in the tree `recheck` checks, so it goes,
+# named in the log. What stays: a file with content, a tracked file (a
+# commit that adds an empty package.json fails here as it does in recheck),
+# a link, anything below the root, and everything when git cannot answer.
+stubs=()
+for f in * .[!.]*; do
+  { [ -f "$f" ] && [ ! -L "$f" ] && [ ! -s "$f" ]; } || continue
+  [ -n "$(git ls-files --others -- "$f" 2>/dev/null)" ] || continue
+  rm -f -- "$f" && stubs+=("$f")
+done
+[ ${#stubs[@]} -eq 0 ] || say "note: removed empty untracked files at the root, which are no part of the commits (the fixer's sandbox leaves such stubs): ${stubs[*]}"
+
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   # Judge the commits, not the working tree: only commits land.
   say "note: uncommitted changes to tracked files are not judged: $(git status --porcelain --untracked-files=no | tr '\n' ' ')"

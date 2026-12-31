@@ -460,6 +460,27 @@ build in the foreground (`sleep`, then the log). A fixer that scheduled a
 wakeup while the engine rebuilt left #106's work uncommitted, and the gate
 found nothing to judge.
 
+**The sandbox's stubs.** With the subprocess scrub on, Claude Code makes
+empty files at the root of the checkout when the fixer's session starts
+(`package.json`, `bunfig.toml`, `.npmrc`, `.yarnrc*`, `.gitmodules`, the
+lockfiles, `.env*`; it lists them in `.git/info/exclude`), and they stay
+on disk after it. Vite's config load parses every `package.json` above
+`web/`, so the web build fails on the empty one. The first three real
+runs (#137, #138, #139, 2026-12-31) each ended `needs-owner` on that
+alone, with a fix the reviewer found sound. So `gate.sh` first removes
+every empty regular file at the root that git does not track, and names
+them in its log: such a file is no part of the commits and is not in the
+tree `recheck` checks. A file with content, a tracked file, a link and
+anything below the root stay, so a commit that adds an empty
+`package.json` still fails the gate. The fixer cannot remove the stubs
+while its session runs, and the runner's `GITHUB_OUTPUT` and
+`GITHUB_STEP_SUMMARY` files are read-only in its shell, so `fix.md` has
+it run the server half of `make check` in place without those variables
+and the web half from a copy of `web/` outside the checkout. Known limit:
+the list of stubs is Claude Code's and can grow with the pinned action;
+one that breaks a check without being empty and untracked at the root
+would need its own rule.
+
 **Cost.** Both agents run on the owner's Claude subscription
 (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), so a run costs
 subscription usage, not API spend; an engine run is the long one (the

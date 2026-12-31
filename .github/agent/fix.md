@@ -35,11 +35,25 @@ Do:
    prove that (stash the fix, run the test and watch it fail, restore).
 2. Update the `docs/` record that describes the behaviour you changed, in
    present tense (how it works now and why), as the docs already do.
-3. Run `env -u ANTHROPIC_API_KEY make check` (server lint, OpenAPI types,
-   server tests; web build and tests) and make it pass. The `env -u`
-   matters here: this runner sets `ANTHROPIC_API_KEY` to an empty string,
-   which turns the suite's LLM features off and fails 9 gating tests that
-   pass everywhere else (the workflow's own check runs without it).
+3. Run what `make check` runs (server lint, OpenAPI types, server tests;
+   web build and tests) and make it pass, in two halves. `make check`
+   itself cannot pass in this session, whatever your change: your shell's
+   sandbox keeps empty stub files at the root of the checkout
+   (`package.json` among them; `.git/info/exclude` lists them) and the web
+   build fails on that `package.json`, and the runner's `GITHUB_OUTPUT` and
+   `GITHUB_STEP_SUMMARY` files are read-only here, which fails tests in
+   `test_workflows.py`. Leave the stubs as they are; the workflow's own
+   run of `make check` after you is in a tree without them.
+   - Server, in place:
+     `env -u ANTHROPIC_API_KEY -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY make lint types-check test`.
+     The `env -u ANTHROPIC_API_KEY` matters: this runner sets it to an
+     empty string, which turns the suite's LLM features off and fails 9
+     gating tests that pass everywhere else (the workflow's own check runs
+     without it).
+   - Web, from a copy outside the checkout, where no stub is above it:
+     `rm -rf "$TMPDIR/webcheck" && mkdir -p "$TMPDIR/webcheck" && cp -a web "$TMPDIR/webcheck/" && (cd "$TMPDIR/webcheck/web" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY npm run build && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY npm run test)`.
+     Copy again after every change under `web/`.
+
    Run `cd server && uv run ruff format src tests`
    first if you touched Python. A failure in a test you did not touch: run
    it on clean `main` (`git stash`) before acting on it, and leave it alone

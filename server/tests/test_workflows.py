@@ -1111,6 +1111,69 @@ def test_the_gate_judges_scope_with_renames_off(tmp_path):
     assert "== make check" not in log
 
 
+# `make check` as the web build behaves: it fails while a package.json sits
+# at the root of the tree (Vite's config load parses every one above web/).
+_CHECK_FAILS_ON_A_ROOT_MANIFEST = (
+    "check:\n\t@if [ -e package.json ]; then echo 'package.json: Unexpected end of file in JSON'; exit 1; fi\n"
+)
+
+
+def _gate(r: _Repos, tmp_path: Path) -> tuple[str, str]:
+    """gate.sh on the `work` tree, server lane: its result and its log."""
+    out = tmp_path / "gate-output"
+    run = subprocess.run(
+        [str(AGENT_DIR / "gate.sh"), "7", "server", r.old_pin, r.base],
+        cwd=r.work,
+        capture_output=True,
+        text=True,
+        env={**r.env, "GITHUB_OUTPUT": str(out)},
+    )
+    assert run.returncode == 0, run.stderr
+    return out.read_text(), (r.work / ".agent" / "gate.log").read_text()
+
+
+@needs_git
+def test_the_gate_drops_the_empty_stubs_the_fixers_sandbox_leaves(tmp_path):
+    """With the subprocess scrub on, Claude Code makes empty files at the
+    root of the fixer's checkout (package.json, .npmrc, .env*, lockfiles)
+    and they outlive its session; the web build fails on the empty
+    package.json. The first three real runs (2026-12-31) each ended
+    `needs-owner` on that alone. The gate removes an empty untracked regular
+    file at the root, and nothing else."""
+    r = _Repos(tmp_path)
+    r.commit(r.work, "Makefile", _CHECK_FAILS_ON_A_ROOT_MANIFEST, "The fix\n\nCloses #7")
+    stubs = ("package.json", ".npmrc", ".env.local", "pnpm-lock.yaml")
+    for name in stubs:
+        (r.work / name).write_text("")
+    (r.work / "bunfig.toml").write_text("[install]\n")  # has content
+    (r.work / "web").mkdir()
+    (r.work / "web" / "package.json").write_text("")  # below the root
+    (r.work / "yarn.lock").symlink_to("web/package.json")  # a link to an empty file
+    output, log = _gate(r, tmp_path)
+    assert "ok: make check" in log and "result=pass" in output, log
+    for name in stubs:
+        assert not (r.work / name).exists(), name
+    note = next(line for line in log.splitlines() if line.startswith("note: removed empty untracked files"))
+    assert set(note.rsplit(": ", 1)[1].split()) == set(stubs)
+    assert (r.work / "bunfig.toml").read_text() == "[install]\n"
+    assert (r.work / "web" / "package.json").exists()
+    assert (r.work / "yarn.lock").is_symlink()
+
+
+@needs_git
+def test_the_gate_keeps_an_empty_file_the_fix_commits(tmp_path):
+    """What the gate removes is never part of the commits: an empty
+    package.json the fix adds is in the tree `recheck` checks and on main
+    once landed, so it stays and the check fails on it."""
+    r = _Repos(tmp_path)
+    r.commit(r.work, "Makefile", _CHECK_FAILS_ON_A_ROOT_MANIFEST, "The fix\n\nCloses #7")
+    r.commit(r.work, "package.json", "", "An empty manifest")
+    output, log = _gate(r, tmp_path)
+    assert (r.work / "package.json").exists()
+    assert "removed empty untracked files" not in log
+    assert "FAILED: make check" in log and "result=fail" in output
+
+
 @needs_git
 def test_the_reviewers_patches_come_from_a_branch_that_is_not_checked_out(tmp_path):
     """The review job fetches the bundle into a branch and never checks it
