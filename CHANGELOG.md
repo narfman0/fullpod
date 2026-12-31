@@ -2,6 +2,15 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-31 — 6d07c165
+
+This update fixes several AI and game state issues that were causing problems during gameplay.
+
+**Fixes**
+- Undoing and replaying the same land multiple times no longer incorrectly triggers the infinite loop detection
+- Computer opponents no longer overdraw their entire library, preventing unexpected losses
+- Computer opponents now correctly prioritize responses in tight situations, like activating Homeward Path to recover a stolen creature before it's destroyed
+
 ## 2026-12-30 — 8452c4d2
 
 This update adds a new precon and upgrades to a newer version of the game engine, bringing more cards into play.
