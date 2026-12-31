@@ -30,7 +30,7 @@ xmage_1.4.64V1                       upstream release tag, untouched (1.4.61V1 a
  + AI: "choose a creature type" counts the tribe the outcome is about; the legend rule keeps the card over a token copy
  + AI: a counter (any bad effect) never targets its own spell; a copy keeps its target rather than take one
  + Engine: the mana a tap triggers (Kinnan, Mana Flare) is counted as available for an any-color source and for a source of several kinds
- + AI: an activation that pays a card, a permanent or life carries the passivity penalty; the root scores the pass first; an X paid in life is bought, not rolled; a leaf is scored with the rest of the stack resolved
+ + AI: an activation that pays a card, a permanent or life carries the passivity penalty; the root scores the pass first; an X paid in life is bought, not rolled; a leaf is scored with the rest of the stack resolved; every root action gets a quick look before any subtree is searched
  + Engine: lands pay after a delve, and the sources that just tap pay after a convoke or improvise
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
@@ -571,8 +571,9 @@ has to beat a scored pass. With an empty stack the pass is a leaf and
 costs one node, so the usual main-phase choices keep almost the whole
 budget. With a stack, the pass is the baseline that every response must
 beat. The deeper levels are unchanged. The trade-off: on a board so big
-that the pass's own subtree uses the budget, the CPU now passes instead
-of playing an action it never compared with passing.
+that the pass's own subtree uses the budget, it passed instead of playing
+an action it never compared with passing. Since #139 every root action gets
+a quick look first ("a quick look at every response", below).
 
 Tests: `Mage.Tests` `AI/basic/SearchCutPassAITest`. A small node budget
 (`setMaxNodes`, for tests only) stands in for the big board. A creature
@@ -657,6 +658,49 @@ Nezahal, the CPU activates once and Nezahal is in exile (before: it
 activated twice, leaving one card). The rest of `AI/**` passes (165 run,
 22 skipped upstream), the seat harness passes, and no golden game
 changes. Not upstream yet.
+
+### XMage's CPU: a quick look at every response (2026-12-31)
+
+Report `67fd648106` ([#139](https://github.com/narfman0/fullpod/issues/139)):
+in a four-player pod at turn 37 an opponent held the CPU's Avacyn, Angel
+of Hope and cast Beast Within on the CPU's untapped Homeward Path ("{T}:
+each player gains control of all creatures they own"). The CPU passed at
+every priority and lost both. Its thinks there were 69 permanents, and all
+three hit the 2 s cap. With the full budget the CPU activates the Path. Cut
+short, it passed. This is the trade-off #104 named ("a search cut short,
+and the pass", above): the root scored the pass first, the pass's own
+subtree used the whole think, and the activation was never weighed.
+
+The root now takes a quick look at every action before it searches any
+subtree (`quickLooks`). Each action is taken on a copy of the game and
+scored as a leaf (`scoreLeaf`: the stack resolves with everyone passing).
+An action that pays a resource (`paysAResource`) carries the passivity
+penalty here too. The search then runs the pass first and the other
+actions best look first. If the search is cut short (node budget or
+timeout), the CPU plays the best action it searched, unless an action it
+never reached looked strictly better than every action it did search.
+A deep score knows more than a quick look, so a look only beats other
+looks. Before anything is searched, the choice is the best look, with the
+pass winning a tie. `installRootChoice` puts this choice on the root
+before each action is searched, because a timed-out think is read the
+moment it times out. A response that looks no better than passing is
+never played unsearched. A tie in deep score at the root goes to the
+better look, and only equal looks flip a coin. Ordered best look first,
+the coin flips would have favoured the last action, which is now the worst
+look. The cost is one game copy per root action, plus a stack resolution
+when the stack is not empty.
+
+Tests: `Mage.Tests` `AI/basic/ShallowFirstAITest`. The opponent casts Mind
+Control on the CPU's Serra Angel, then Stone Rain on its Homeward Path.
+With a node budget of 4, the CPU now activates the Path and ends with the
+Angel. Before the fix it passed and lost it. With the full budget it
+activates, both before and after the fix. With no creature to take back
+(Stone Rain on a Plains), the Path stays untapped with either budget. The
+rest of `AI/**` passes (184 run, 23 skipped upstream).
+`SimulationPerformanceAITest.test_Simple_ShortGame` was flaky before the
+fix: it failed 2 of 4 runs, because on a deep-score tie a coin flip could
+send the Bolt at a face instead of a Bear. With the fix it passed 5 of 5
+runs. Not upstream yet.
 
 ### Special payments in any order (2026-12-11)
 
