@@ -30,7 +30,7 @@ xmage_1.4.64V1                       upstream release tag, untouched (1.4.61V1 a
  + AI: "choose a creature type" counts the tribe the outcome is about; the legend rule keeps the card over a token copy
  + AI: a counter (any bad effect) never targets its own spell; a copy keeps its target rather than take one
  + Engine: the mana a tap triggers (Kinnan, Mana Flare) is counted as available for an any-color source and for a source of several kinds
- + AI: an activation that pays a card, a permanent or life carries the passivity penalty; the root scores the pass first; an X paid in life is bought, not rolled; a leaf is scored with the rest of the stack resolved
+ + AI: an activation that pays a card, a permanent or life carries the passivity penalty; the root scores the pass first; an X paid in life is bought, not rolled; a leaf is scored with the rest of the stack resolved; its own library running low is a cost
  + Engine: lands pay after a delve, and the sources that just tap pay after a convoke or improvise
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
@@ -699,6 +699,44 @@ seat, and `convokeBeforeLands` is Siege Wurm, all four Bears convoked,
 then three Forests from the same prompt. Before the fix the Forests were
 gone from it. The existing sources-first test checks the new note. Not
 upstream yet.
+
+### XMage's CPU: drawing itself out (2026-12-31)
+
+Report `cee21e5d91` ([#137](https://github.com/narfman0/fullpod/issues/137)):
+a CPU seat with Thrasios, Triton Hero ("{4}: Scry 1, then reveal the top
+card of your library. If it's a land card, put it onto the battlefield
+tapped. Otherwise, draw a card.") went from 42 library cards to 0 over two
+turns, much of it at instant speed with a dozen cards in hand. It then
+lost to a draw. `GameStateEvaluator2` gave the library no value, so an
+optional draw scored a hand card (`HAND_CARD_SCORE`, 5) whatever the
+library held. Losing to an empty library happens at the CPU's next draw,
+which the search's horizon never reaches. What the activation cost was
+its mana. A tapped land scores −20 and a tapped non-land source only −2,
+so with mana rocks paying, four mana cost less than the pass's
+`PASSIVITY_PENALTY` (5), and the draw won at every priority. Paid with
+lands, it loses to the pass.
+
+The evaluator now scores the player's **own** library. From
+`LOW_LIBRARY_CARDS` (3) up it scores 0. Below that, each missing card
+costs `LOW_LIBRARY_CARD_SCORE` (1000, about a life point at low life),
+and an empty library costs `EMPTY_LIBRARY_SCORE` (−20000), close to a
+lost game (`getLibraryScore`). An optional draw from Thrasios,
+Sunbird's Invocation, a "may draw" trigger or Howling Mine stops with
+three cards left. A play worth more than that (a land onto the
+battlefield is about 425, a creature more) still loses to the penalty
+below three cards. Forced draws cost every line the same, so they change
+nothing. The opponents' libraries are not scored, so milling them is
+unchanged. The limit: once the library is already empty the score is the
+same with or without the activation, so the CPU may still spend rock mana
+on a Thrasios scry that does nothing, at −2 a rock against the pass's −5.
+That is the general cheap-rock-tap gap, not this one.
+
+Tests: `Mage.Tests` `AI/basic/LibraryRunOutAITest`. The CPU has Thrasios,
+ten Sol Rings (five activations) and a library of Divinations, on its own
+first main phase. From 5 cards it stops at 3 (before the fix: 0). From 1
+card it does not activate (before: 0). From 20 it draws five, before and
+after. The rest of `AI/**` passes (182 run, 23 skipped upstream), the
+seat harness passes, and no golden game changes. Not upstream yet.
 
 ## Building
 
